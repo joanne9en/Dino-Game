@@ -1,0 +1,29 @@
+# Python virtual environments & bytecode
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+
+# Runtime logs, PID files & local SQLite databases
+*.log
+server.pid
+*.db
+*.sqlite
+*.sqlite3
+
+# Environment variables & secrets
+.env
+.env.*
+
+# Private handoff doc (contains personal Tailscale IP/account/SSH path)
+# 如果 Repo 是 Private 且想跟組員共享交接檔，可將下一行註解掉
+HANDOFF.md
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

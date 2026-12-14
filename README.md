@@ -1,2 +1,198 @@
-# Dino-Game
-恐龍跑酷遊戲
+# Dino-Game · Pi-Motion Arcade
+
+這個專案包含恐龍跑酷遊戲與體感拳擊的開發規劃。目前可執行七種體感動作測試、WebSocket 通訊與樹莓派監控，雙人對戰仍在開發中。
+
+> **NCNU Linux 系統管理（LSA）期末專題（5 人小組）**  
+> 以 **Raspberry Pi 3 Model B（Debian 13）** 搭配 **Tailscale Zero-Trust** 打造的跨網段 3D 雙人體感對戰街機平台——免安裝 App、零額外硬體採購，打開瀏覽器即可開打！
+
+---
+
+## 專案在做什麼？
+
+**Pi-Motion Arcade** 是一個自架在樹莓派 3B 上的輕量級多人體感遊戲平台，規劃兩款支援 **2 人即時連線對戰** 的 3D 網頁體感遊戲。
+
+1. **遊戲 A — Wii 風格 3D 第一人稱體感拳擊（主打款）**
+   * **手繪對手臉部 3D 貼圖**：開局前可在畫板親手畫出對手的臉，透過 WebSocket 傳送並即時貼在對手的 3D 球形頭上。
+   * **4 大核心動作**：左拳（`PUNCH_L`）、右拳（`PUNCH_R`）、胸前雙手防禦（`GUARD`，減傷 70%）、左右傾身閃避（`LEAN_L` / `LEAN_R`）。
+   * **拳擊取景**：上半身入鏡即可，請讓兩肩、手肘和手腕留在畫面內。左、右手都能向前打直拳或從側面向內橫揮，每拳之間將手收回防禦位置。
+   * 樹莓派作為中立權威伺服器統一計算血量、體力與勝負，確保雙人對戰公平。
+2. **遊戲 B — 3D 第三人稱雙人恐龍大逃殺（Dino Battle Royale）**
+   * 樹莓派開局派發統一障礙物隨機種子（Seed），2 位玩家並排奔跑在相同的 3D 沙漠賽道上，最後存活者獲勝。
+   * 鎖定 **跳躍（`JUMP`）與蹲下（`DUCK`）** 兩個高穩定動作，搭配本地 0 延遲起跳、寬容碰撞箱與起跳緩衝，解決體感延遲痛點。
+
+---
+
+## 為什麼需要樹莓派？（核心架構與 Linux 亮點）
+
+Raspberry Pi 3B 僅有 **904 MB RAM**，直接在本機跑 AI 姿態辨識與 3D 渲染效能不足。因此本專案採用 **「算力分離 + Tailscale Zero-Trust」** 架構：
+
+* **瀏覽器端（玩家筆電）**：執行開源的 MediaPipe `PoseLandmarker Full`（30 FPS 體感偵測）與 `Three.js` 3D 畫面渲染，只透過 WebSocket 傳送輕量 JSON 動作事件。
+* **樹莓派 3B 端（獨立常駐伺服器）**：
+  * **中立權威主機**：統一處理房間同步、血量／勝負裁判、恐龍 Seed 派發與 `SQLite` 排行榜持久化，不依賴任何一位玩家的筆電開機。
+  * **Zero-Trust 零開埠安全連線**：透過 `tailscale serve` 自動配發合法 HTTPS / WSS 憑證（滿足瀏覽器 `getUserMedia` 開啟鏡頭的強制 HTTPS 限制），並以 Tailscale ACL 隔離玩家（僅 443）與管理員（SSH 22）。
+  * **Docker Compose 多容器編排（Nginx + FastAPI）與故障自癒**：以極輕量 `nginx:alpine` 負責前端動靜分離、Gzip 壓縮、WebSocket 反向代理與限流；後端 `python:3.13-slim` 容器僅走 Docker 內網，並透過 `restart: always` 與 `mem_limit: 256m` 達成資源隔離與崩潰自動重啟。
+  * **ARM 邊緣即時監控**：後端直接讀取 `/sys`、`/proc` 與 `vcgencmd`，於網頁即時顯示樹莓派溫度、RAM 使用率與連線狀態（實測高頻運作下僅約 47°C、RAM ~225 MB）。
+
+```mermaid
+flowchart LR
+    subgraph P1["玩家 1（筆電瀏覽器 + 鏡頭）"]
+        MP1["MediaPipe Pose (30 FPS)"] --> THREE1["Three.js 3D 引擎 + 手繪臉部"]
+    end
+
+    subgraph P2["玩家 2（異地筆電瀏覽器 + 鏡頭）"]
+        MP2["MediaPipe Pose (30 FPS)"] --> THREE2["Three.js 3D 引擎 + 手繪臉部"]
+    end
+
+    subgraph TS["Tailscale Mesh VPN (Zero-Trust)"]
+        HTTPS["tailscale serve (自動 HTTPS/WSS + ACL)"]
+    end
+
+    subgraph PI["Raspberry Pi 3B (Debian 13 — Docker Compose)"]
+        NGINX["Nginx 容器 (nginx:alpine / 動靜分離 / 反向代理 / 限流)"]
+        API["FastAPI 容器 (python:3.13-slim / WebSocket / restart: always)"]
+        DB["SQLite Volume (排行榜 / 戰績)"]
+        MON["Linux ARM 監控 (/api/health)"]
+    end
+
+    THREE1 <-->|"WSS 動作事件 & 貼圖"| HTTPS
+    THREE2 <-->|"WSS 動作事件 & 貼圖"| HTTPS
+    HTTPS <-->|"反向代理至本機 Nginx"| NGINX
+    NGINX <-->|"Docker 內網 /api & /ws"| API
+    API <--> DB
+    API --> MON
+```
+
+---
+
+## 硬體與環境需求（零額外採購）
+
+* **伺服器**：Raspberry Pi 3 Model B（Debian 13 `aarch64`、Docker + Docker Compose、Tailscale）
+* **玩家端**：任意筆電（含內建鏡頭或外接 USB 鏡頭）＋ 現代瀏覽器（Chrome / Edge）
+* **無需外接螢幕、無需任何 GPIO 電子零件**
+
+---
+
+## 如何開始（開發與執行方式）
+
+### 1. 本機快速啟動（開發前端或測試體感）
+
+```bash
+# 複製專案
+git clone https://github.com/joanne9en/Dino-Game.git
+cd Dino-Game
+
+# 建立虛擬環境並安裝後端套件
+python -m venv .venv
+
+# Windows (PowerShell)
+.\.venv\Scripts\Activate.ps1
+# Linux / macOS
+# source .venv/bin/activate
+
+pip install -r backend/requirements.txt
+
+# 啟動 FastAPI 伺服器
+uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
+```
+
+啟動後打開瀏覽器前往 `http://localhost:8000` 即可測試（`localhost` 為瀏覽器信任來源，可直接開啟攝影機）。
+
+### 2. 部署到 Raspberry Pi 3B（Docker Compose + Nginx + Tailscale HTTPS）
+
+**Docker Compose 部署（已在 Pi 3B 驗證 HTTP、WebSocket 與後端自動重啟）**
+
+若建置時 Docker 顯示 `No memory limit support`，主機會忽略 Compose 中的 256 MB 限制。可用 `docker info` 檢查主機支援狀態。
+
+先在專案根目錄確認 Docker Engine 與 Compose 可用，並確認 8000 埠沒有其他 PoC 程序使用。兩種啟動方式擇一即可。測試本機 HTTP 時可以先略過 Tailscale Serve。
+
+```bash
+docker version
+docker compose version
+docker compose config --quiet
+# 於樹莓派啟動 Nginx（監聽本機 127.0.0.1:8000）與 FastAPI 容器
+docker compose up -d --build
+docker compose ps
+curl -fsS http://127.0.0.1:8000/api/health
+```
+
+**目前 PoC 階段直接啟動方式（免 Docker 快速測試）**：
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install --index-url https://pypi.org/simple -r backend/requirements.txt
+uvicorn backend.main:app --host 127.0.0.1 --port 8000
+```
+
+接著確認 Tailscale 後台已啟用 **MagicDNS** 與 **HTTPS Certificates**，於樹莓派執行：
+
+```bash
+# 由 Tailscale 自動配發 HTTPS/WSS 憑證並反向代理至本機 Nginx (8000)
+tailscale serve --bg 8000
+```
+
+完成後，同 Tailnet 內的兩位玩家皆可直接透過 `https://<your-pi-hostname>.ts.net` 進入對戰。
+
+> **本機除錯替代方案**：若尚未開啟 Tailscale HTTPS，也可透過 SSH 本機埠轉發測試：
+> ```bash
+> ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 pi@<pi-tailscale-ip>
+> ```
+> 再於本機瀏覽器開啟 `http://localhost:8000`。
+
+---
+
+## 專案目錄結構
+
+```text
+.
+├── backend/
+│   ├── main.py              # FastAPI 入口、WebSocket 路由、靜態檔託管與系統監控
+│   ├── rooms.py             # （開發中）雙人拳擊與恐龍房間引擎
+│   ├── database.py          # （開發中）SQLite 排行榜 CRUD
+│   ├── sys_monitor.py       # （開發中）Pi 溫度、throttled、RAM 與連線監控模組
+│   └── requirements.txt     # Python 相依套件
+├── frontend/
+│   ├── index.html           # 目前為體感 PoC 測試頁（後續擴充為大廳 + 排行榜 + 監控列）
+│   ├── boxing.html          # （開發中）Wii 風格 3D 雙人拳擊與手繪臉畫板
+│   ├── dino.html            # （開發中）3D 雙人恐龍大逃殺
+│   └── js/
+│       ├── pose_tracker.js  # 共用 MediaPipe 體感追蹤、3 秒校準與 7 動作判定
+│       ├── boxing_3d.js     # （開發中）Three.js 拳擊場景與貼圖
+│       └── dino_3d.js       # （開發中）Three.js 恐龍賽道與碰撞判定
+├── Dockerfile               # python:3.13-slim 後端映像檔
+├── docker-compose.yml       # Nginx + FastAPI 與預留的 SQLite Volume
+├── deploy/                  # nginx.conf 反向代理設定
+├── tests/                   # Node.js 22.7+ 執行 node --test tests/pose_tracker.test.mjs
+├── ARCHITECTURE.md          # 完整架構設計、差異化分析與通訊協定規格
+└── README.md                # 本說明文件
+```
+
+---
+
+## 5 人團隊分工
+
+| 角色 | 負責範圍 |
+| :--- | :--- |
+| **成員 1（Linux 系統 & 網路）** | Pi 3B 網路穩定化排錯、`tailscale serve` HTTPS + ACL、Docker Compose 多容器部署（`nginx:alpine` + FastAPI 自癒 Demo）、ARM 監控 API、壓測腳本 |
+| **成員 2（後端 & 資料庫）** | FastAPI + WebSocket 雙遊戲 2 人房間引擎（血量/防禦/臉部貼圖轉發、恐龍 Seed 同步）、SQLite 排行榜 |
+| **成員 3（共用 AI 體感）** | `pose_tracker.js`（鏡頭切換、3 秒基準校準、7 動作判定邏輯與防誤觸調校、感應除錯 UI） |
+| **成員 4（Wii 3D 拳擊前端）** | Three.js 第一人稱拳擊場景與動畫、開局手繪對手臉部畫板與 3D 貼圖套用 |
+| **成員 5（3D 恐龍前端 & UI）** | Three.js 第三人稱雙人恐龍賽道、大廳入口、排行榜與樹莓派即時監控 UI |
+
+---
+
+## 目前進度與路線圖
+
+- [x] Raspberry Pi 3B 實機健檢、Wi-Fi 省電模式永久關閉與區網低延遲調校
+- [x] 架構定案與 PoC 骨架建置（FastAPI + ARM 監控 API + MediaPipe `PoseLandmarker Full`）
+- [x] 算力分離實測驗證（Pi 3B 高頻運作僅 47.2°C、RAM 225 / 905 MB）
+- [x] 驗證 B 完成，已用 v7 真人實測七種體感動作
+- [ ] 開通 Tailscale HTTPS Certificates 並驗證 `tailscale serve` 正式網址
+- [x] 完成跳躍落地重設、出拳收手重設與防晃動調整
+- [ ] 5 人並行實作：雙人 3D 拳擊（含手繪臉）、雙人 3D 恐龍、SQLite 排行榜、Docker Compose（Nginx + FastAPI）自癒與壓測
+
+---
+
+## 授權
+
+本專案使用之 MediaPipe 模型（`PoseLandmarker Full`）為 Apache 2.0 開源授權，其餘程式碼供 NCNU Linux 課程專題使用與展示。

@@ -1,0 +1,5 @@
+**
+!backend/
+backend/*
+!backend/main.py
+!backend/requirements.txt

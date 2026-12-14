@@ -1,0 +1,1312 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Pi-Motion Arcade — Three.js 3D 實機畫面預覽</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: rgba(15, 23, 42, 0.86);
+      --border: rgba(56, 189, 248, 0.35);
+      --text: #e6edf7;
+      --muted: #94a3b8;
+      --cyan: #38bdf8;
+      --green: #22c55e;
+      --amber: #f59e0b;
+      --red: #f43f5e;
+      --purple: #a855f7;
+    }
+    * { box-sizing: border-box; user-select: none; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg);
+      color: var(--text);
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+    }
+    #stage {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    canvas.webgl {
+      display: block;
+      width: 100%;
+      height: 100%;
+    }
+
+    /* Top Bar */
+    .topbar {
+      position: fixed;
+      top: 14px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      z-index: 20;
+      pointer-events: none;
+    }
+    .topbar > * { pointer-events: auto; }
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 8px 14px;
+      border-radius: 999px;
+      backdrop-filter: blur(8px);
+      font-weight: 700;
+      font-size: 0.95rem;
+    }
+    .tag {
+      font-size: 0.72rem;
+      padding: 2px 8px;
+      border-radius: 999px;
+      background: rgba(34, 197, 94, 0.18);
+      color: var(--green);
+      border: 1px solid rgba(34, 197, 94, 0.45);
+    }
+    .tabs {
+      display: flex;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 5px;
+      border-radius: 999px;
+      backdrop-filter: blur(8px);
+    }
+    .tab-btn {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-weight: 700;
+      font-size: 0.9rem;
+      padding: 8px 16px;
+      border-radius: 999px;
+      cursor: pointer;
+      transition: all 0.18s ease;
+    }
+    .tab-btn.active {
+      background: linear-gradient(135deg, #0284c7, #2563eb);
+      color: #fff;
+      box-shadow: 0 0 16px rgba(56, 189, 248, 0.45);
+    }
+    .tab-btn:hover:not(.active) { color: #fff; }
+
+    /* Game HUDs */
+    .hud-boxing, .hud-dino {
+      position: fixed;
+      top: 72px;
+      left: 20px;
+      right: 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      pointer-events: none;
+      z-index: 15;
+    }
+    .hidden { display: none !important; }
+    .hp-card {
+      width: 280px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 10px 14px;
+      backdrop-filter: blur(6px);
+    }
+    .hp-card.enemy { border-color: rgba(244, 63, 94, 0.5); }
+    .hp-title {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+    .bar-bg {
+      height: 12px;
+      background: rgba(15, 23, 42, 0.95);
+      border-radius: 999px;
+      overflow: hidden;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+    }
+    .bar-fill {
+      height: 100%;
+      width: 100%;
+      transition: width 0.15s ease;
+    }
+    .bar-fill.p1 { background: linear-gradient(90deg, #0ea5e9, #22c55e); }
+    .bar-fill.p2 { background: linear-gradient(90deg, #f43f5e, #fb923c); }
+    .bar-fill.stam { background: linear-gradient(90deg, #f59e0b, #fde047); height: 6px; }
+    .stam-bg { height: 6px; margin-top: 6px; }
+
+    .center-callout {
+      position: fixed;
+      top: 150px;
+      left: 50%;
+      transform: translateX(-50%);
+      font-size: 2rem;
+      font-weight: 900;
+      letter-spacing: 1px;
+      text-shadow: 0 4px 20px rgba(0, 0, 0, 0.75);
+      pointer-events: none;
+      z-index: 18;
+      opacity: 0;
+      transition: opacity 0.15s ease, transform 0.15s ease;
+      padding: 6px 20px;
+      border-radius: 12px;
+      background: rgba(11, 16, 32, 0.75);
+      border: 2px solid var(--cyan);
+    }
+    .center-callout.show {
+      opacity: 1;
+      transform: translateX(-50%) scale(1.04);
+    }
+
+    /* Bottom Action Controls */
+    .controls {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 8px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      padding: 10px 14px;
+      border-radius: 16px;
+      backdrop-filter: blur(8px);
+      z-index: 20;
+      max-width: 95vw;
+    }
+    .act-btn {
+      border: 1px solid rgba(148, 163, 184, 0.35);
+      background: rgba(30, 41, 59, 0.9);
+      color: #fff;
+      font-weight: 700;
+      font-size: 0.86rem;
+      padding: 9px 14px;
+      border-radius: 10px;
+      cursor: pointer;
+      transition: transform 0.08s ease, border-color 0.15s ease, background 0.15s ease;
+    }
+    .act-btn:hover { border-color: var(--cyan); background: rgba(56, 189, 248, 0.2); }
+    .act-btn:active { transform: scale(0.95); }
+    .act-btn.special {
+      background: linear-gradient(135deg, #7c3aed, #db2777);
+      border-color: #f472b6;
+    }
+    .act-btn.reset {
+      background: rgba(34, 197, 94, 0.2);
+      border-color: var(--green);
+      color: #86efac;
+    }
+    kbd {
+      display: inline-block;
+      background: rgba(255, 255, 255, 0.14);
+      padding: 1px 6px;
+      border-radius: 5px;
+      font-size: 0.75rem;
+      margin-right: 4px;
+      font-family: Consolas, monospace;
+    }
+
+    /* Hand-Drawn Face Modal Drawer */
+    .draw-panel {
+      position: fixed;
+      right: 20px;
+      top: 160px;
+      width: 264px;
+      background: rgba(15, 23, 42, 0.95);
+      border: 2px solid var(--purple);
+      border-radius: 16px;
+      padding: 12px;
+      z-index: 25;
+      box-shadow: 0 12px 35px rgba(0, 0, 0, 0.6);
+    }
+    .draw-panel h3 {
+      margin: 0 0 8px;
+      font-size: 0.9rem;
+      color: #e9d5ff;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    #faceCanvas {
+      width: 236px;
+      height: 236px;
+      border-radius: 10px;
+      background: #fff6e8;
+      cursor: crosshair;
+      border: 2px solid rgba(168, 85, 247, 0.6);
+      display: block;
+      touch-action: none;
+    }
+    .swatches {
+      display: flex;
+      gap: 6px;
+      margin: 8px 0;
+      align-items: center;
+    }
+    .swatch {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      border: 2px solid #fff;
+      cursor: pointer;
+    }
+    .swatch.active { box-shadow: 0 0 0 2px var(--cyan); transform: scale(1.12); }
+    .draw-actions {
+      display: flex;
+      gap: 6px;
+      margin-top: 8px;
+    }
+    .draw-actions button {
+      flex: 1;
+      padding: 6px;
+      font-size: 0.8rem;
+      font-weight: 700;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: #1e293b;
+      color: #fff;
+      cursor: pointer;
+    }
+    .draw-actions button:hover { border-color: var(--cyan); }
+  </style>
+</head>
+<body>
+  <div id="stage"></div>
+
+  <!-- Top Navigation -->
+  <div class="topbar">
+    <div class="brand">
+      <span>Pi-Motion Arcade</span>
+      <span class="tag">Three.js 實機預覽 60 FPS</span>
+    </div>
+    <div class="tabs">
+      <button id="tabBoxing" class="tab-btn active">🥊 遊戲 A：Wii 3D 體感拳擊</button>
+      <button id="tabDino" class="tab-btn">🦖 遊戲 B：3D 恐龍大逃殺</button>
+    </div>
+  </div>
+
+  <!-- Boxing HUD -->
+  <div id="hudBoxing" class="hud-boxing">
+    <div class="hp-card">
+      <div class="hp-title"><span style="color:#38bdf8">P1 你 (藍拳)</span><span id="p1HpTxt">100%</span></div>
+      <div class="bar-bg"><div id="p1HpBar" class="bar-fill p1"></div></div>
+      <div class="bar-bg stam-bg"><div id="p1StamBar" class="bar-fill stam"></div></div>
+    </div>
+    <div class="hp-card enemy">
+      <div class="hp-title"><span style="color:#f43f5e">P2 對手 (手繪臉)</span><span id="p2HpTxt">100%</span></div>
+      <div class="bar-bg"><div id="p2HpBar" class="bar-fill p2"></div></div>
+    </div>
+  </div>
+
+  <!-- Dino HUD -->
+  <div id="hudDino" class="hud-dino hidden">
+    <div class="hp-card">
+      <div class="hp-title"><span style="color:#38bdf8">SEED #4209 同步賽道</span><span id="dinoDist">0 m</span></div>
+      <div style="font-size:0.78rem;color:#86efac">本地 0ms 起跳 · 縮小 20% 寬容碰撞箱</div>
+    </div>
+    <div class="hp-card" style="width:230px">
+      <div class="hp-title"><span style="color:#38bdf8">P1 青恐龍</span><span id="dinoP1Stat" style="color:#22c55e">ALIVE ●</span></div>
+      <div class="hp-title" style="margin-bottom:0"><span style="color:#fb923c">P2 橘恐龍 (AI)</span><span id="dinoP2Stat" style="color:#22c55e">ALIVE ●</span></div>
+    </div>
+  </div>
+
+  <!-- Center Action Callout -->
+  <div id="callout" class="center-callout">LEFT JAB!</div>
+
+  <!-- Hand-Drawn Face Drawer (Boxing) -->
+  <div id="drawPanel" class="draw-panel">
+    <h3>
+      <span>🎨 手繪對手臉部 (即時貼圖)</span>
+      <button id="closeDraw" style="background:none;border:none;color:#94a3b8;cursor:pointer;font-size:1rem">✕</button>
+    </h3>
+    <canvas id="faceCanvas" width="256" height="256"></canvas>
+    <div class="swatches">
+      <div class="swatch active" data-col="#1e293b" style="background:#1e293b"></div>
+      <div class="swatch" data-col="#e11d48" style="background:#e11d48"></div>
+      <div class="swatch" data-col="#fb7185" style="background:#fb7185"></div>
+      <div class="swatch" data-col="#0284c7" style="background:#0284c7"></div>
+      <div class="swatch" data-col="#16a34a" style="background:#16a34a"></div>
+      <div class="swatch" data-col="#fff6e8" style="background:#fff6e8" title="橡皮擦"></div>
+    </div>
+    <div class="draw-actions">
+      <button id="btnClearFace">清空畫布</button>
+      <button id="btnPresetFace">搞笑範本</button>
+    </div>
+  </div>
+
+  <!-- Controls Bar -->
+  <div id="ctrlBoxing" class="controls">
+    <button class="act-btn" id="btnPunchL"><kbd>A</kbd>左拳 PUNCH_L</button>
+    <button class="act-btn" id="btnPunchR"><kbd>D</kbd>右拳 PUNCH_R</button>
+    <button class="act-btn" id="btnGuard"><kbd>S</kbd>長按防禦 GUARD</button>
+    <button class="act-btn" id="btnLeanL"><kbd>Q</kbd>左閃 LEAN_L</button>
+    <button class="act-btn" id="btnLeanR"><kbd>E</kbd>右閃 LEAN_R</button>
+    <button class="act-btn special" id="btnToggleDraw">🎨 畫對手的臉</button>
+    <button class="act-btn reset" id="btnResetBox">↻ 重新開局</button>
+  </div>
+
+  <div id="ctrlDino" class="controls hidden">
+    <button class="act-btn" id="btnDinoJump"><kbd>Space</kbd>跳躍 JUMP</button>
+    <button class="act-btn" id="btnDinoDuck"><kbd>↓</kbd>長按蹲下 DUCK</button>
+    <button class="act-btn reset" id="btnResetDino">↻ 重新開跑</button>
+  </div>
+
+  <script type="module">
+    import * as THREE from "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js";
+
+    // =========================================================================
+    // Shared Renderer Setup
+    // =========================================================================
+    const container = document.getElementById("stage");
+    const renderer = new THREE.WebGLRenderer({ antialias: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.domElement.className = "webgl";
+    container.appendChild(renderer.domElement);
+
+    const calloutEl = document.getElementById("callout");
+    let calloutTimer = 0;
+    function showCallout(text, color = "#38bdf8", duration = 0.85) {
+      calloutEl.textContent = text;
+      calloutEl.style.color = color;
+      calloutEl.style.borderColor = color;
+      calloutEl.classList.add("show");
+      calloutTimer = duration;
+    }
+
+    let currentMode = "boxing"; // "boxing" | "dino"
+
+    // =========================================================================
+    // Hand-Drawn Face Canvas -> THREE.CanvasTexture
+    // =========================================================================
+    const faceCanvas = document.getElementById("faceCanvas");
+    const fctx = faceCanvas.getContext("2d");
+    let brushColor = "#1e293b";
+    let drawing = false;
+    let lastPt = null;
+
+    const faceTexture = new THREE.CanvasTexture(faceCanvas);
+    faceTexture.colorSpace = THREE.SRGBColorSpace;
+
+    function drawPresetFace() {
+      fctx.fillStyle = "#fff6e8";
+      fctx.fillRect(0, 0, 256, 256);
+      // Eyes
+      fctx.lineWidth = 6;
+      fctx.strokeStyle = "#1e293b";
+      fctx.fillStyle = "#ffffff";
+      fctx.beginPath(); fctx.arc(90, 108, 24, 0, Math.PI * 2); fctx.fill(); fctx.stroke();
+      fctx.beginPath(); fctx.arc(166, 106, 26, 0, Math.PI * 2); fctx.fill(); fctx.stroke();
+      // Goofy pupils
+      fctx.fillStyle = "#0f172a";
+      fctx.beginPath(); fctx.arc(96, 108, 10, 0, Math.PI * 2); fctx.fill();
+      fctx.beginPath(); fctx.arc(160, 106, 10, 0, Math.PI * 2); fctx.fill();
+      // Eyebrows
+      fctx.lineWidth = 8;
+      fctx.lineCap = "round";
+      fctx.beginPath(); fctx.moveTo(62, 74); fctx.lineTo(92, 62); fctx.lineTo(116, 76); fctx.stroke();
+      fctx.beginPath(); fctx.moveTo(140, 74); fctx.lineTo(168, 58); fctx.lineTo(196, 72); fctx.stroke();
+      // Blush
+      fctx.fillStyle = "#fb7185";
+      fctx.beginPath(); fctx.ellipse(58, 146, 18, 11, 0, 0, Math.PI * 2); fctx.fill();
+      fctx.beginPath(); fctx.ellipse(198, 146, 18, 11, 0, 0, Math.PI * 2); fctx.fill();
+      // Grin
+      fctx.fillStyle = "#e11d48";
+      fctx.lineWidth = 5;
+      fctx.beginPath(); fctx.arc(128, 152, 46, 0, Math.PI); fctx.closePath(); fctx.fill(); fctx.stroke();
+      fctx.fillStyle = "#ffffff";
+      fctx.fillRect(96, 152, 64, 16);
+      fctx.strokeRect(96, 152, 64, 16);
+      faceTexture.needsUpdate = true;
+    }
+    drawPresetFace();
+
+    function getCanvasPos(e) {
+      const r = faceCanvas.getBoundingClientRect();
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      return {
+        x: ((clientX - r.left) / r.width) * 256,
+        y: ((clientY - r.top) / r.height) * 256,
+      };
+    }
+    function startDraw(e) {
+      drawing = true;
+      lastPt = getCanvasPos(e);
+    }
+    function moveDraw(e) {
+      if (!drawing) return;
+      e.preventDefault();
+      const pt = getCanvasPos(e);
+      fctx.strokeStyle = brushColor;
+      fctx.lineWidth = brushColor === "#fff6e8" ? 18 : 7;
+      fctx.lineCap = "round";
+      fctx.beginPath();
+      fctx.moveTo(lastPt.x, lastPt.y);
+      fctx.lineTo(pt.x, pt.y);
+      fctx.stroke();
+      lastPt = pt;
+      faceTexture.needsUpdate = true;
+    }
+    function endDraw() { drawing = false; }
+
+    faceCanvas.addEventListener("mousedown", startDraw);
+    faceCanvas.addEventListener("mousemove", moveDraw);
+    window.addEventListener("mouseup", endDraw);
+    faceCanvas.addEventListener("touchstart", startDraw, { passive: false });
+    faceCanvas.addEventListener("touchmove", moveDraw, { passive: false });
+    window.addEventListener("touchend", endDraw);
+
+    document.querySelectorAll(".swatch").forEach(el => {
+      el.addEventListener("click", () => {
+        document.querySelectorAll(".swatch").forEach(s => s.classList.remove("active"));
+        el.classList.add("active");
+        brushColor = el.dataset.col;
+      });
+    });
+    document.getElementById("btnClearFace").onclick = () => {
+      fctx.fillStyle = "#fff6e8";
+      fctx.fillRect(0, 0, 256, 256);
+      faceTexture.needsUpdate = true;
+    };
+    document.getElementById("btnPresetFace").onclick = drawPresetFace;
+    const drawPanel = document.getElementById("drawPanel");
+    document.getElementById("btnToggleDraw").onclick = () => drawPanel.classList.toggle("hidden");
+    document.getElementById("closeDraw").onclick = () => drawPanel.classList.add("hidden");
+
+    // =========================================================================
+    // GAME A: WII-STYLE 3D FIRST-PERSON BOXING SCENE
+    // =========================================================================
+    const boxScene = new THREE.Scene();
+    boxScene.background = new THREE.Color(0x0b132b);
+    boxScene.fog = new THREE.Fog(0x0b132b, 14, 34);
+
+    const boxCam = new THREE.PerspectiveCamera(58, window.innerWidth / window.innerHeight, 0.1, 100);
+    boxCam.position.set(0, 2.35, 3.3);
+    boxCam.lookAt(0, 2.0, -2.5);
+
+    // Lighting
+    boxScene.add(new THREE.AmbientLight(0xdbeafe, 0.75));
+    const spot = new THREE.SpotLight(0xffffff, 85, 30, Math.PI / 3, 0.45, 1.2);
+    spot.position.set(0, 9.5, 1.5);
+    spot.castShadow = true;
+    spot.shadow.mapSize.set(1024, 1024);
+    boxScene.add(spot);
+
+    const rimCyan = new THREE.PointLight(0x38bdf8, 18, 15);
+    rimCyan.position.set(-4, 4, 2);
+    boxScene.add(rimCyan);
+    const rimRed = new THREE.PointLight(0xf43f5e, 18, 15);
+    rimRed.position.set(4, 4, -2);
+    boxScene.add(rimRed);
+
+    // Ring Mat
+    const matGeo = new THREE.BoxGeometry(10, 0.6, 10);
+    const matMesh = new THREE.Mesh(matGeo, new THREE.MeshStandardMaterial({ color: 0x3b82f6, roughness: 0.7 }));
+    matMesh.position.y = -0.3;
+    matMesh.receiveShadow = true;
+    boxScene.add(matMesh);
+
+    const innerMat = new THREE.Mesh(
+      new THREE.PlaneGeometry(8.6, 8.6),
+      new THREE.MeshStandardMaterial({ color: 0x93c5fd, roughness: 0.85 })
+    );
+    innerMat.rotation.x = -Math.PI / 2;
+    innerMat.position.y = 0.01;
+    innerMat.receiveShadow = true;
+    boxScene.add(innerMat);
+
+    // Corner Posts & Ropes
+    const postCols = [0xef4444, 0x3b82f6, 0xef4444, 0x3b82f6];
+    const postPos = [[-4.7, -4.7], [4.7, -4.7], [4.7, 4.7], [-4.7, 4.7]];
+    postPos.forEach(([px, pz], i) => {
+      const post = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.16, 0.16, 2.7, 12),
+        new THREE.MeshStandardMaterial({ color: postCols[i], roughness: 0.35 })
+      );
+      post.position.set(px, 1.35, pz);
+      post.castShadow = true;
+      boxScene.add(post);
+    });
+    const ropeHeights = [0.75, 1.45, 2.15];
+    const ropeColors = [0xef4444, 0xf8fafc, 0x2563eb];
+    ropeHeights.forEach((ry, idx) => {
+      const rMat = new THREE.MeshStandardMaterial({ color: ropeColors[idx], roughness: 0.4 });
+      [
+        [0, ry, -4.7, 9.4, 0],
+        [0, ry, 4.7, 9.4, 0],
+        [-4.7, ry, 0, 9.4, Math.PI / 2],
+        [4.7, ry, 0, 9.4, Math.PI / 2],
+      ].forEach(([rx, y, rz, len, rotY]) => {
+        const rope = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, len, 8), rMat);
+        rope.rotation.z = Math.PI / 2;
+        rope.rotation.y = rotY;
+        rope.position.set(rx, y, rz);
+        boxScene.add(rope);
+      });
+    });
+
+    // Cheering Low-Poly Crowd Blocks
+    const crowdMeshes = [];
+    const crowdPalette = [0x38bdf8, 0xf43f5e, 0xf59e0b, 0x22c55e, 0xa855f7, 0xf8fafc];
+    for (let i = 0; i < 48; i++) {
+      const angle = (i / 48) * Math.PI * 2;
+      const dist = 7.8 + (i % 3) * 1.4;
+      const person = new THREE.Mesh(
+        new THREE.BoxGeometry(0.55, 1.0, 0.55),
+        new THREE.MeshStandardMaterial({ color: crowdPalette[i % crowdPalette.length], roughness: 0.7 })
+      );
+      const baseY = 0.7 + (i % 3) * 0.55;
+      person.position.set(Math.cos(angle) * dist, baseY, Math.sin(angle) * dist);
+      person.userData = { baseY, phase: i * 0.7 };
+      boxScene.add(person);
+      crowdMeshes.push(person);
+    }
+
+    // Helper to build a stylized 3D Wii Boxing Glove
+    function createGlove(colorHex, isLeft) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex, roughness: 0.28, metalness: 0.1 });
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.42, 20, 16), mat);
+      body.scale.set(1.0, 0.95, 1.15);
+      body.castShadow = true;
+      g.add(body);
+      const thumb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 14, 12), mat);
+      thumb.position.set(isLeft ? 0.34 : -0.34, -0.04, 0.12);
+      g.add(thumb);
+      const cuff = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.24, 0.26, 0.26, 16),
+        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.5 })
+      );
+      cuff.rotation.x = Math.PI / 2;
+      cuff.position.set(0, -0.08, 0.42);
+      g.add(cuff);
+      return g;
+    }
+
+    // Opponent Mii Boxer (with Hand-Drawn Face Texture on SphereGeometry!)
+    const oppGroup = new THREE.Group();
+    oppGroup.position.set(0, 0, -1.6);
+    boxScene.add(oppGroup);
+
+    const oppTorso = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.52, 0.9, 10, 18),
+      new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.45 })
+    );
+    oppTorso.position.y = 1.25;
+    oppTorso.castShadow = true;
+    oppGroup.add(oppTorso);
+
+    // Spherical Head mapped cleanly to face front (+Z)
+    const oppHeadMat = new THREE.MeshStandardMaterial({ map: faceTexture, roughness: 0.4 });
+    const oppHead = new THREE.Mesh(new THREE.SphereGeometry(0.58, 32, 24), oppHeadMat);
+    oppHead.position.y = 2.48;
+    oppHead.rotation.y = -Math.PI / 2; // Align UV center to face camera (+Z)
+    oppHead.castShadow = true;
+    oppGroup.add(oppHead);
+
+    const oppGloveL = createGlove(0xe11d48, false);
+    oppGloveL.position.set(-0.92, 1.95, 0.72);
+    oppGloveL.rotation.y = Math.PI;
+    oppGroup.add(oppGloveL);
+
+    const oppGloveR = createGlove(0xe11d48, true);
+    oppGloveR.position.set(0.92, 1.95, 0.72);
+    oppGloveR.rotation.y = Math.PI;
+    oppGroup.add(oppGloveR);
+
+    // Player First-Person Floating Cyan Gloves
+    const pGloveL = createGlove(0x0ea5e9, true);
+    const pGloveR = createGlove(0x0ea5e9, false);
+    boxScene.add(pGloveL, pGloveR);
+
+    // Guard Translucent Energy Shield
+    const shieldMesh = new THREE.Mesh(
+      new THREE.CircleGeometry(1.15, 6),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8, transparent: true, opacity: 0.0, side: THREE.DoubleSide })
+    );
+    shieldMesh.position.set(0, 2.05, 1.8);
+    boxScene.add(shieldMesh);
+
+    // Hit Spark Particles
+    const sparks = [];
+    for (let i = 0; i < 16; i++) {
+      const sp = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.11, 0),
+        new THREE.MeshBasicMaterial({ color: i % 2 ? 0xfde047 : 0xfb923c })
+      );
+      sp.visible = false;
+      boxScene.add(sp);
+      sparks.push({ mesh: sp, vel: new THREE.Vector3(), life: 0 });
+    }
+    function spawnSparks(origin) {
+      sparks.forEach(s => {
+        s.mesh.position.copy(origin);
+        s.mesh.visible = true;
+        s.vel.set((Math.random() - 0.5) * 8, (Math.random() - 0.2) * 7, (Math.random() - 0.5) * 6);
+        s.life = 0.42;
+      });
+    }
+
+    // Boxing Game State
+    const boxState = {
+      p1Hp: 100,
+      p2Hp: 100,
+      stam: 100,
+      punchL: 0,
+      punchR: 0,
+      guarding: false,
+      lean: 0, // -1 left, 0 center, +1 right
+      oppHit: 0,
+      oppAttackT: 0,
+      oppAttackCooldown: 2.2,
+      oppAttackHitDone: false,
+      camShake: 0,
+      ko: false,
+      koT: 0,
+    };
+
+    function updateBoxingHud() {
+      document.getElementById("p1HpBar").style.width = `${Math.max(0, boxState.p1Hp)}%`;
+      document.getElementById("p1HpTxt").textContent = `${Math.max(0, Math.round(boxState.p1Hp))}%`;
+      document.getElementById("p1StamBar").style.width = `${Math.max(0, boxState.stam)}%`;
+      document.getElementById("p2HpBar").style.width = `${Math.max(0, boxState.p2Hp)}%`;
+      document.getElementById("p2HpTxt").textContent = `${Math.max(0, Math.round(boxState.p2Hp))}%`;
+    }
+
+    function triggerPunch(side) {
+      if (boxState.ko || boxState.guarding || boxState.stam < 12) return;
+      boxState.stam = Math.max(0, boxState.stam - 14);
+      if (side === "L" && boxState.punchL <= 0) boxState.punchL = 1.0;
+      if (side === "R" && boxState.punchR <= 0) boxState.punchR = 1.0;
+      const dmg = side === "R" ? 18 : 13;
+      boxState.p2Hp = Math.max(0, boxState.p2Hp - dmg);
+      boxState.oppHit = 1.0;
+      boxState.camShake = 0.24;
+      spawnSparks(new THREE.Vector3(side === "L" ? -0.25 : 0.25, 2.35, -1.0));
+      if (boxState.p2Hp <= 0) {
+        boxState.ko = true;
+        boxState.koT = 0;
+        showCallout("K.O.!!  你獲勝了！", "#f59e0b", 3.0);
+      } else {
+        showCallout(side === "L" ? `LEFT JAB! -${dmg} HP` : `RIGHT CROSS! -${dmg} HP`, side === "L" ? "#38bdf8" : "#f43f5e", 0.65);
+      }
+      updateBoxingHud();
+    }
+
+    function resetBoxing() {
+      Object.assign(boxState, {
+        p1Hp: 100, p2Hp: 100, stam: 100, punchL: 0, punchR: 0,
+        guarding: false, lean: 0, oppHit: 0, oppAttackT: 0,
+        oppAttackCooldown: 2.2, oppAttackHitDone: false, camShake: 0, ko: false, koT: 0,
+      });
+      oppGroup.position.set(0, 0, -1.6);
+      oppGroup.rotation.set(0, 0, 0);
+      showCallout("FIGHT!", "#22c55e", 1.0);
+      updateBoxingHud();
+    }
+
+    function updateBoxing(dt, elapsed) {
+      boxState.stam = Math.min(100, boxState.stam + dt * 22);
+      if (boxState.punchL > 0) boxState.punchL = Math.max(0, boxState.punchL - dt * 4.5);
+      if (boxState.punchR > 0) boxState.punchR = Math.max(0, boxState.punchR - dt * 4.2);
+      if (boxState.oppHit > 0) boxState.oppHit = Math.max(0, boxState.oppHit - dt * 3.5);
+      if (boxState.camShake > 0) boxState.camShake = Math.max(0, boxState.camShake - dt * 1.4);
+
+      // Crowd cheering bounce
+      crowdMeshes.forEach(c => {
+        c.position.y = c.userData.baseY + Math.abs(Math.sin(elapsed * 4.5 + c.userData.phase)) * 0.24;
+      });
+
+      // Opponent AI attack loop
+      if (!boxState.ko) {
+        boxState.oppAttackCooldown -= dt;
+        if (boxState.oppAttackCooldown <= 0 && boxState.oppAttackT <= 0) {
+          boxState.oppAttackT = 1.0;
+          boxState.oppAttackHitDone = false;
+          boxState.oppAttackCooldown = 2.6 + Math.random() * 1.4;
+        }
+        if (boxState.oppAttackT > 0) {
+          boxState.oppAttackT = Math.max(0, boxState.oppAttackT - dt * 1.7);
+          const lunge = Math.sin(boxState.oppAttackT * Math.PI);
+          oppGloveR.position.set(0.92 - lunge * 0.8, 1.95 + lunge * 0.2, 0.72 + lunge * 2.5);
+          if (boxState.oppAttackT < 0.5 && !boxState.oppAttackHitDone) {
+            boxState.oppAttackHitDone = true;
+            if (Math.abs(boxState.lean) > 0.5) {
+              showCallout("PERFECT DODGE! 閃避成功!", "#22c55e", 0.85);
+            } else if (boxState.guarding) {
+              boxState.p1Hp = Math.max(5, boxState.p1Hp - 4);
+              boxState.camShake = 0.12;
+              showCallout("GUARD BLOCK! 減傷 70%", "#38bdf8", 0.85);
+            } else {
+              boxState.p1Hp = Math.max(5, boxState.p1Hp - 14);
+              boxState.camShake = 0.28;
+              showCallout("OUCH! 被對手打中 -14 HP", "#f43f5e", 0.85);
+            }
+            updateBoxingHud();
+          }
+        } else {
+          oppGloveR.position.set(0.92, 1.95 + Math.sin(elapsed * 4) * 0.08, 0.72);
+        }
+        oppGloveL.position.set(-0.92, 1.95 + Math.cos(elapsed * 4) * 0.08, 0.72);
+
+        // Opponent bobbing & hit recoil
+        oppGroup.position.x = Math.sin(elapsed * 2.2) * 0.35;
+        oppGroup.position.z = -1.6 - boxState.oppHit * 0.45;
+        oppHead.rotation.z = boxState.oppHit * 0.42;
+        oppHeadMat.emissive.setRGB(boxState.oppHit * 0.6, 0, 0);
+      } else {
+        boxState.koT = Math.min(1, boxState.koT + dt * 1.8);
+        oppGroup.rotation.x = -boxState.koT * (Math.PI / 2);
+        oppGroup.position.z = -1.6 - boxState.koT * 1.8;
+        oppGroup.position.y = -boxState.koT * 0.45;
+      }
+
+      // Player Camera Lean + Shake
+      const targetCamX = boxState.lean * 0.95;
+      const sx = (Math.random() - 0.5) * boxState.camShake;
+      const sy = (Math.random() - 0.5) * boxState.camShake;
+      boxCam.position.x += (targetCamX - boxCam.position.x) * Math.min(1, dt * 12);
+      boxCam.position.set(boxCam.position.x + sx, 2.35 + sy, 3.3);
+      boxCam.rotation.z = -boxCam.position.x * 0.12;
+      boxCam.lookAt(0, 2.0, -2.0);
+
+      // Player First-Person Gloves
+      const bob = Math.sin(elapsed * 5) * 0.06;
+      const lp = Math.sin(boxState.punchL * Math.PI);
+      const rp = Math.sin(boxState.punchR * Math.PI);
+      if (boxState.guarding) {
+        pGloveL.position.set(boxCam.position.x - 0.46, 2.02 + bob, 1.85);
+        pGloveR.position.set(boxCam.position.x + 0.46, 2.02 + bob, 1.85);
+        shieldMesh.position.x = boxCam.position.x;
+        shieldMesh.material.opacity = 0.24 + Math.sin(elapsed * 12) * 0.06;
+      } else {
+        pGloveL.position.set(boxCam.position.x - 1.05 + lp * 0.85, 1.55 + lp * 0.65 + bob, 1.95 - lp * 2.75);
+        pGloveR.position.set(boxCam.position.x + 1.05 - rp * 0.85, 1.55 + rp * 0.65 - bob, 1.95 - rp * 2.75);
+        shieldMesh.material.opacity = 0;
+      }
+
+      // Sparks physics
+      sparks.forEach(s => {
+        if (s.life > 0) {
+          s.life -= dt;
+          s.mesh.position.addScaledVector(s.vel, dt);
+          s.vel.y -= 16 * dt;
+          s.mesh.rotation.x += 12 * dt;
+          if (s.life <= 0) s.mesh.visible = false;
+        }
+      });
+
+      document.getElementById("p1StamBar").style.width = `${Math.round(boxState.stam)}%`;
+    }
+
+    // =========================================================================
+    // GAME B: 3D THIRD-PERSON VOXEL DINO BATTLE ROYALE SCENE
+    // =========================================================================
+    const dinoScene = new THREE.Scene();
+    dinoScene.background = new THREE.Color(0x7dd3fc);
+    dinoScene.fog = new THREE.Fog(0xfde68a, 18, 62);
+
+    const dinoCam = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 120);
+    dinoCam.position.set(0, 4.6, 8.2);
+    dinoCam.lookAt(0, 1.4, -10);
+
+    dinoScene.add(new THREE.AmbientLight(0xfffbeb, 0.85));
+    const sun = new THREE.DirectionalLight(0xfff7ed, 2.2);
+    sun.position.set(12, 22, 10);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(1024, 1024);
+    dinoScene.add(sun);
+
+    // Desert Floor & Track
+    const sand = new THREE.Mesh(
+      new THREE.PlaneGeometry(140, 140),
+      new THREE.MeshStandardMaterial({ color: 0xeab308, roughness: 0.95 })
+    );
+    sand.rotation.x = -Math.PI / 2;
+    sand.position.set(0, -0.02, -30);
+    sand.receiveShadow = true;
+    dinoScene.add(sand);
+
+    const track = new THREE.Mesh(
+      new THREE.PlaneGeometry(7.2, 140),
+      new THREE.MeshStandardMaterial({ color: 0xfde08d, roughness: 0.9 })
+    );
+    track.rotation.x = -Math.PI / 2;
+    track.position.set(0, 0, -30);
+    track.receiveShadow = true;
+    dinoScene.add(track);
+
+    // Scrolling Track Stripes
+    const stripes = [];
+    for (let i = 0; i < 18; i++) {
+      const st = new THREE.Mesh(
+        new THREE.PlaneGeometry(0.18, 2.4),
+        new THREE.MeshBasicMaterial({ color: 0xd97706 })
+      );
+      st.rotation.x = -Math.PI / 2;
+      st.position.set(0, 0.02, -i * 4.5);
+      dinoScene.add(st);
+      stripes.push(st);
+    }
+
+    // Side Low-Poly Mesas
+    const mesas = [];
+    for (let i = 0; i < 14; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      const m = new THREE.Mesh(
+        new THREE.BoxGeometry(3.2 + (i % 3) * 1.5, 2.2 + (i % 4) * 1.1, 3.5),
+        new THREE.MeshStandardMaterial({ color: 0xc2410c, roughness: 0.9 })
+      );
+      m.position.set(side * (9 + (i % 3) * 3.5), 1.1, -i * 6.5);
+      m.castShadow = true;
+      dinoScene.add(m);
+      mesas.push(m);
+    }
+
+    // Helper: Build a 3D Voxel T-Rex!
+    function createVoxelDino(mainCol, darkCol) {
+      const root = new THREE.Group();
+      const m1 = new THREE.MeshStandardMaterial({ color: mainCol, roughness: 0.5 });
+      const m2 = new THREE.MeshStandardMaterial({ color: darkCol, roughness: 0.6 });
+      const mW = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.4 });
+
+      const torso = new THREE.Mesh(new THREE.BoxGeometry(1.05, 1.15, 1.35), m1);
+      torso.position.set(0, 1.15, 0);
+      torso.castShadow = true;
+      root.add(torso);
+
+      const head = new THREE.Mesh(new THREE.BoxGeometry(0.92, 0.82, 1.05), m1);
+      head.position.set(0, 2.02, -0.45);
+      head.castShadow = true;
+      root.add(head);
+
+      // Back spikes
+      for (let k = 0; k < 3; k++) {
+        const sp = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.22, 0.22), mW);
+        sp.position.set(0, 1.75 - k * 0.35, 0.35 + k * 0.2);
+        root.add(sp);
+      }
+
+      const tail = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.48, 0.95), m2);
+      tail.position.set(0, 0.92, 1.0);
+      root.add(tail);
+
+      const legL = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.72, 0.38), m2);
+      legL.position.set(-0.28, 0.36, 0);
+      root.add(legL);
+
+      const legR = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.72, 0.38), m2);
+      legR.position.set(0.28, 0.36, 0);
+      root.add(legR);
+
+      root.userData = { legL, legR, tail };
+      return root;
+    }
+
+    const dinoP1 = createVoxelDino(0x0ea5e9, 0x0369a1);
+    dinoP1.position.set(-1.65, 0, 1.2);
+    dinoScene.add(dinoP1);
+
+    const dinoP2 = createVoxelDino(0xf97316, 0xc2410c);
+    dinoP2.position.set(1.65, 0, 1.2);
+    dinoScene.add(dinoP2);
+
+    // Obstacles Pool (Cacti & Flapping Pterodactyls)
+    const dinoObstacles = [];
+    function createCactus() {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: 0x16a34a, roughness: 0.7 });
+      const trunk = new THREE.Mesh(new THREE.BoxGeometry(0.52, 1.65, 0.52), mat);
+      trunk.position.y = 0.82;
+      trunk.castShadow = true;
+      g.add(trunk);
+      const armL = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.32), mat);
+      armL.position.set(-0.42, 1.0, 0);
+      g.add(armL);
+      const armR = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.28, 0.32), mat);
+      armR.position.set(0.42, 1.25, 0);
+      g.add(armR);
+      return g;
+    }
+    function createPtero() {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: 0x9333ea, roughness: 0.5 });
+      const body = new THREE.Mesh(new THREE.BoxGeometry(0.55, 0.35, 1.2), mat);
+      g.add(body);
+      const wL = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.1, 0.65), mat);
+      wL.position.set(-0.78, 0.05, 0);
+      const wR = new THREE.Mesh(new THREE.BoxGeometry(1.15, 0.1, 0.65), mat);
+      wR.position.set(0.78, 0.05, 0);
+      g.add(wL, wR);
+      g.userData = { wL, wR };
+      return g;
+    }
+
+    const dinoState = {
+      speed: 19,
+      dist: 0,
+      p1Y: 0, p1Vy: 0, p1Duck: false, p1Dead: false,
+      p2Y: 0, p2Vy: 0, p2Dead: false,
+      spawnTimer: 1.0,
+    };
+
+    function spawnDinoWave() {
+      const isPtero = Math.random() < 0.35;
+      [-1.65, 1.65].forEach(lx => {
+        const mesh = isPtero ? createPtero() : createCactus();
+        mesh.position.set(lx, isPtero ? 1.85 : 0, -52);
+        dinoScene.add(mesh);
+        dinoObstacles.push({ mesh, laneX: lx, kind: isPtero ? "ptero" : "cactus" });
+      });
+    }
+
+    function dinoJumpP1() {
+      if (dinoState.p1Dead) return;
+      if (dinoState.p1Y <= 0.05) {
+        dinoState.p1Vy = 12.6;
+        showCallout("JUMP! (0ms 本地起跳)", "#22c55e", 0.55);
+      }
+    }
+
+    function resetDino() {
+      dinoObstacles.forEach(o => dinoScene.remove(o.mesh));
+      dinoObstacles.length = 0;
+      Object.assign(dinoState, {
+        speed: 19, dist: 0, p1Y: 0, p1Vy: 0, p1Duck: false, p1Dead: false,
+        p2Y: 0, p2Vy: 0, p2Dead: false, spawnTimer: 0.7,
+      });
+      dinoP1.position.set(-1.65, 0, 1.2);
+      dinoP1.rotation.set(0, 0, 0);
+      dinoP2.position.set(1.65, 0, 1.2);
+      dinoP2.rotation.set(0, 0, 0);
+      document.getElementById("dinoP1Stat").textContent = "ALIVE ●";
+      document.getElementById("dinoP1Stat").style.color = "#22c55e";
+      document.getElementById("dinoP2Stat").textContent = "ALIVE ●";
+      document.getElementById("dinoP2Stat").style.color = "#22c55e";
+      showCallout("RACE START!", "#38bdf8", 0.9);
+    }
+
+    function updateDino(dt, elapsed) {
+      if (!dinoState.p1Dead) {
+        dinoState.dist += dinoState.speed * dt;
+        dinoState.speed = Math.min(30, 19 + dinoState.dist * 0.008);
+      }
+      document.getElementById("dinoDist").textContent = `${Math.floor(dinoState.dist)} m`;
+
+      // Scroll stripes & mesas
+      const step = (dinoState.p1Dead ? 0 : dinoState.speed) * dt;
+      stripes.forEach(s => {
+        s.position.z += step;
+        if (s.position.z > 10) s.position.z -= 18 * 4.5;
+      });
+      mesas.forEach(m => {
+        m.position.z += step * 0.85;
+        if (m.position.z > 12) m.position.z -= 14 * 6.5;
+      });
+
+      // Spawn synced waves
+      if (!dinoState.p1Dead) {
+        dinoState.spawnTimer -= dt;
+        if (dinoState.spawnTimer <= 0) {
+          spawnDinoWave();
+          dinoState.spawnTimer = Math.max(1.05, 1.9 - dinoState.dist * 0.0005);
+        }
+      }
+
+      // P1 Physics
+      dinoState.p1Y += dinoState.p1Vy * dt;
+      dinoState.p1Vy -= 34 * dt;
+      if (dinoState.p1Y <= 0) { dinoState.p1Y = 0; dinoState.p1Vy = 0; }
+      dinoP1.position.y = dinoState.p1Y;
+      const targetScaleY = (dinoState.p1Duck && dinoState.p1Y <= 0.05) ? 0.55 : 1.0;
+      dinoP1.scale.y += (targetScaleY - dinoP1.scale.y) * Math.min(1, dt * 16);
+
+      // P2 AI Physics (auto-jumps most cacti, occasionally trips for Battle Royale drama)
+      if (!dinoState.p2Dead) {
+        dinoState.p2Y += dinoState.p2Vy * dt;
+        dinoState.p2Vy -= 34 * dt;
+        if (dinoState.p2Y <= 0) { dinoState.p2Y = 0; dinoState.p2Vy = 0; }
+        dinoP2.position.y = dinoState.p2Y;
+      } else {
+        dinoP2.position.x += 9 * dt;
+        dinoP2.position.y += 5 * dt;
+        dinoP2.rotation.z -= 7 * dt;
+      }
+
+      // Leg & Tail Animations
+      [dinoP1, dinoP2].forEach((dino, idx) => {
+        const grounded = (idx === 0 ? dinoState.p1Y : dinoState.p2Y) < 0.05;
+        const swing = grounded ? Math.sin(elapsed * 18 + idx) * 0.55 : 0;
+        dino.userData.legL.rotation.x = swing;
+        dino.userData.legR.rotation.x = -swing;
+        dino.userData.tail.rotation.y = Math.sin(elapsed * 10 + idx) * 0.2;
+      });
+
+      // Move obstacles & check forgiving collisions
+      for (let i = dinoObstacles.length - 1; i >= 0; i--) {
+        const ob = dinoObstacles[i];
+        ob.mesh.position.z += step;
+        if (ob.kind === "ptero") {
+          const fl = Math.sin(elapsed * 18) * 0.45;
+          ob.mesh.userData.wL.rotation.z = fl;
+          ob.mesh.userData.wR.rotation.z = -fl;
+        }
+        // P2 AI reaction
+        if (!dinoState.p2Dead && ob.laneX > 0 && ob.mesh.position.z > -5.5 && ob.mesh.position.z < -2.2) {
+          if (ob.kind === "cactus" && dinoState.p2Y <= 0.05 && Math.random() > 0.06) {
+            dinoState.p2Vy = 12.2;
+          }
+        }
+        // Collision check (20% forgiving hitbox!)
+        const dz = Math.abs(ob.mesh.position.z - 1.2);
+        if (dz < 0.65) {
+          if (ob.laneX < 0 && !dinoState.p1Dead) {
+            const hit = ob.kind === "cactus" ? dinoState.p1Y < 1.15 : (!dinoState.p1Duck && dinoState.p1Y < 1.8);
+            if (hit) {
+              dinoState.p1Dead = true;
+              document.getElementById("dinoP1Stat").textContent = "ELIMINATED ✕";
+              document.getElementById("dinoP1Stat").style.color = "#f43f5e";
+              showCallout("撞到障礙物！按重新開跑再戰", "#f43f5e", 2.5);
+            }
+          } else if (ob.laneX > 0 && !dinoState.p2Dead) {
+            const hit = ob.kind === "cactus" && dinoState.p2Y < 1.15;
+            if (hit) {
+              dinoState.p2Dead = true;
+              document.getElementById("dinoP2Stat").textContent = "ELIMINATED ✕";
+              document.getElementById("dinoP2Stat").style.color = "#f43f5e";
+              showCallout("VICTORY ROYALE! P2 出局！", "#f59e0b", 2.2);
+            }
+          }
+        }
+        if (ob.mesh.position.z > 12) {
+          dinoScene.remove(ob.mesh);
+          dinoObstacles.splice(i, 1);
+        }
+      }
+    }
+
+    // =========================================================================
+    // Mode Switching & Input Bindings
+    // =========================================================================
+    function switchMode(mode) {
+      currentMode = mode;
+      const isBox = mode === "boxing";
+      document.getElementById("tabBoxing").classList.toggle("active", isBox);
+      document.getElementById("tabDino").classList.toggle("active", !isBox);
+      document.getElementById("hudBoxing").classList.toggle("hidden", !isBox);
+      document.getElementById("ctrlBoxing").classList.toggle("hidden", !isBox);
+      document.getElementById("hudDino").classList.toggle("hidden", isBox);
+      document.getElementById("ctrlDino").classList.toggle("hidden", isBox);
+      drawPanel.classList.toggle("hidden", !isBox);
+      if (!isBox) resetDino();
+    }
+    document.getElementById("tabBoxing").onclick = () => switchMode("boxing");
+    document.getElementById("tabDino").onclick = () => switchMode("dino");
+
+    // Button Controls
+    document.getElementById("btnPunchL").onclick = () => triggerPunch("L");
+    document.getElementById("btnPunchR").onclick = () => triggerPunch("R");
+    const btnGuard = document.getElementById("btnGuard");
+    btnGuard.onmousedown = btnGuard.ontouchstart = () => { boxState.guarding = true; };
+    btnGuard.onmouseup = btnGuard.onmouseleave = btnGuard.ontouchend = () => { boxState.guarding = false; };
+    const btnLeanL = document.getElementById("btnLeanL");
+    btnLeanL.onmousedown = btnLeanL.ontouchstart = () => { boxState.lean = -1; };
+    btnLeanL.onmouseup = btnLeanL.onmouseleave = btnLeanL.ontouchend = () => { boxState.lean = 0; };
+    const btnLeanR = document.getElementById("btnLeanR");
+    btnLeanR.onmousedown = btnLeanR.ontouchstart = () => { boxState.lean = 1; };
+    btnLeanR.onmouseup = btnLeanR.onmouseleave = btnLeanR.ontouchend = () => { boxState.lean = 0; };
+    document.getElementById("btnResetBox").onclick = resetBoxing;
+
+    document.getElementById("btnDinoJump").onclick = dinoJumpP1;
+    const btnDuck = document.getElementById("btnDinoDuck");
+    btnDuck.onmousedown = btnDuck.ontouchstart = () => { dinoState.p1Duck = true; };
+    btnDuck.onmouseup = btnDuck.onmouseleave = btnDuck.ontouchend = () => { dinoState.p1Duck = false; };
+    document.getElementById("btnResetDino").onclick = resetDino;
+
+    // Keyboard Controls
+    window.addEventListener("keydown", e => {
+      if (e.repeat) return;
+      const k = e.key.toLowerCase();
+      if (currentMode === "boxing") {
+        if (k === "a") triggerPunch("L");
+        else if (k === "d") triggerPunch("R");
+        else if (k === "s") boxState.guarding = true;
+        else if (k === "q") boxState.lean = -1;
+        else if (k === "e") boxState.lean = 1;
+      } else {
+        if (e.code === "Space" || e.key === "ArrowUp") { e.preventDefault(); dinoJumpP1(); }
+        else if (e.key === "ArrowDown") { e.preventDefault(); dinoState.p1Duck = true; }
+      }
+    });
+    window.addEventListener("keyup", e => {
+      const k = e.key.toLowerCase();
+      if (k === "s") boxState.guarding = false;
+      if (k === "q" || k === "e") boxState.lean = 0;
+      if (e.key === "ArrowDown") dinoState.p1Duck = false;
+    });
+
+    window.addEventListener("resize", () => {
+      const w = window.innerWidth, h = window.innerHeight;
+      renderer.setSize(w, h);
+      boxCam.aspect = w / h; boxCam.updateProjectionMatrix();
+      dinoCam.aspect = w / h; dinoCam.updateProjectionMatrix();
+    });
+
+    // =========================================================================
+    // Main 60 FPS Animation Loop
+    // =========================================================================
+    const clock = new THREE.Clock();
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(0.05, clock.getDelta());
+      const elapsed = clock.elapsedTime;
+
+      if (calloutTimer > 0) {
+        calloutTimer -= dt;
+        if (calloutTimer <= 0) calloutEl.classList.remove("show");
+      }
+
+      if (currentMode === "boxing") {
+        updateBoxing(dt, elapsed);
+        renderer.render(boxScene, boxCam);
+      } else {
+        updateDino(dt, elapsed);
+        renderer.render(dinoScene, dinoCam);
+      }
+      if (autoDemoEnabled) runAutoDemo(elapsed);
+    }
+
+    // =========================================================================
+    // Optional Auto-Demo Choreography (?autodemo=1) for 90s Video Capture
+    // =========================================================================
+    const autoDemoEnabled = new URLSearchParams(window.location.search).get("autodemo") === "1";
+    const demoDone = new Set();
+    let lastDrawStep = -1;
+
+    function runAutoDemo(t) {
+      // Phase 1 (0-13s): Live stroke-by-stroke hand-drawn face onto 3D head
+      if (t < 13.0) {
+        if (!demoDone.has("clear0")) {
+          demoDone.add("clear0");
+          drawPanel.classList.remove("hidden");
+          fctx.fillStyle = "#fff6e8";
+          fctx.fillRect(0, 0, 256, 256);
+          faceTexture.needsUpdate = true;
+          showCallout("開局手繪對手臉部 → 即時貼上 3D 球形頭", "#a855f7", 3.5);
+        }
+        const step = Math.floor(t * 2);
+        if (step !== lastDrawStep) {
+          lastDrawStep = step;
+          fctx.lineCap = "round";
+          if (step === 3) {
+            fctx.lineWidth = 6; fctx.strokeStyle = "#1e293b"; fctx.fillStyle = "#ffffff";
+            fctx.beginPath(); fctx.arc(90, 108, 24, 0, Math.PI * 2); fctx.fill(); fctx.stroke();
+          } else if (step === 5) {
+            fctx.lineWidth = 6; fctx.strokeStyle = "#1e293b"; fctx.fillStyle = "#ffffff";
+            fctx.beginPath(); fctx.arc(166, 106, 26, 0, Math.PI * 2); fctx.fill(); fctx.stroke();
+          } else if (step === 7) {
+            fctx.fillStyle = "#0f172a";
+            fctx.beginPath(); fctx.arc(96, 108, 10, 0, Math.PI * 2); fctx.fill();
+            fctx.beginPath(); fctx.arc(160, 106, 10, 0, Math.PI * 2); fctx.fill();
+          } else if (step === 10) {
+            fctx.lineWidth = 8; fctx.strokeStyle = "#1e293b";
+            fctx.beginPath(); fctx.moveTo(62, 74); fctx.lineTo(92, 62); fctx.lineTo(116, 76); fctx.stroke();
+            fctx.beginPath(); fctx.moveTo(140, 74); fctx.lineTo(168, 58); fctx.lineTo(196, 72); fctx.stroke();
+          } else if (step === 13) {
+            fctx.fillStyle = "#fb7185";
+            fctx.beginPath(); fctx.ellipse(58, 146, 18, 11, 0, 0, Math.PI * 2); fctx.fill();
+            fctx.beginPath(); fctx.ellipse(198, 146, 18, 11, 0, 0, Math.PI * 2); fctx.fill();
+          } else if (step === 16) {
+            fctx.fillStyle = "#e11d48"; fctx.strokeStyle = "#1e293b"; fctx.lineWidth = 5;
+            fctx.beginPath(); fctx.arc(128, 152, 46, 0, Math.PI); fctx.closePath(); fctx.fill(); fctx.stroke();
+            fctx.fillStyle = "#ffffff";
+            fctx.fillRect(96, 152, 64, 16); fctx.strokeRect(96, 152, 64, 16);
+            showCallout("繪製完成！準備開打！", "#22c55e", 2.0);
+          }
+          faceTexture.needsUpdate = true;
+        }
+        return;
+      }
+
+      // Phase 2 (13-50s): Wii 3D First-Person Boxing Showcase
+      if (t >= 13.0 && t < 50.0) {
+        if (!demoDone.has("startBox")) {
+          demoDone.add("startBox");
+          drawPanel.classList.add("hidden");
+          resetBoxing();
+        }
+        // Smart defensive reactions when opponent attacks
+        if (!boxState.ko && boxState.oppAttackT > 0.55) {
+          if (t < 31.0) {
+            boxState.guarding = true;
+            boxState.lean = 0;
+          } else {
+            boxState.guarding = false;
+            boxState.lean = (Math.floor(t) % 2 === 0) ? 1 : -1;
+          }
+        } else {
+          boxState.guarding = false;
+          boxState.lean = 0;
+        }
+        // Timed punches for crisp rhythm & KO around t=43s
+        const punchTimes = [
+          [15.5, "L"], [17.2, "R"], [20.5, "L"], [22.0, "R"],
+          [26.5, "L"], [30.5, "R"], [35.5, "L"], [39.0, "R"], [42.0, "R"],
+        ];
+        for (const [pt, side] of punchTimes) {
+          const key = `p_${pt}`;
+          if (t >= pt && !demoDone.has(key)) {
+            demoDone.add(key);
+            boxState.guarding = false;
+            triggerPunch(side);
+          }
+        }
+        return;
+      }
+
+      // Phase 3 (50-90s): 3D Voxel Dino Battle Royale Showcase
+      if (t >= 50.0) {
+        if (!demoDone.has("startDino")) {
+          demoDone.add("startDino");
+          switchMode("dino");
+          showCallout("遊戲 B：3D 雙人恐龍大逃殺", "#22c55e", 2.5);
+        }
+        // Smart P1 autopilot: jump over cacti, duck under pterodactyls!
+        let needDuck = false;
+        for (const ob of dinoObstacles) {
+          if (ob.laneX < 0 && ob.mesh.position.z > -6.0 && ob.mesh.position.z < 1.8) {
+            if (ob.kind === "cactus" && ob.mesh.position.z > -5.2 && ob.mesh.position.z < -2.4 && dinoState.p1Y <= 0.05) {
+              dinoJumpP1();
+            } else if (ob.kind === "ptero" && ob.mesh.position.z > -5.5 && ob.mesh.position.z < 1.8) {
+              needDuck = true;
+            }
+          }
+        }
+        if (needDuck && !dinoState.p1Duck) {
+          showCallout("DUCK! 蹲下閃避翼龍", "#a855f7", 0.65);
+        }
+        dinoState.p1Duck = needDuck;
+      }
+    }
+
+    animate();
+  </script>
+</body>
+</html>
