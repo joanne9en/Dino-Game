@@ -35,7 +35,7 @@
       <div id="home">
         <h1>PIXEL<br /><span>BOXING</span></h1>
         <button class="primary" id="start">▶　開始對練</button>
-        <button id="edit">角色與畫臉</button>
+        <button id="edit">幫對手畫臉</button>
         <button id="motion">體感設定</button>
       </div>
       <div id="finish" hidden>
@@ -53,7 +53,7 @@
     </footer>
   </main>
   <dialog id="studio">
-    <h2>畫出你的表情</h2>
+    <h2>幫對手畫臉</h2>
     <div class="columns">
       <div>
         <canvas id="pad" width="32" height="32"></canvas>
@@ -73,14 +73,13 @@
         </select>
         <label for="cpu">陪練對手</label>
         <select id="cpu"></select>
-        <label><input type="checkbox" id="mirror" /> 套用到陪練</label>
       </div>
     </div>
     <div class="tools">
       <button id="erase">橡皮擦</button><button id="undo">復原</button
       ><button id="clear">清除</button><button id="random">隨機表情</button>
     </div>
-    <button class="primary" id="save">完成</button>
+    <button class="primary" id="save">套用到對手</button>
   </dialog>
   <dialog id="setup">
     <h2>體感設定</h2>

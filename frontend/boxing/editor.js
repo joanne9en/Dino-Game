@@ -17,16 +17,18 @@ const palette = [
 const history = [];
 let color;
 let last;
-export const face = createFace();
-expression(face);
-let profile = { character: "KAI", mirror: false };
+export const opponentFace = createFace();
+expression(opponentFace);
+let profile = { character: "KAI", cpu: "JIM" };
 try {
   const saved = JSON.parse(localStorage.getItem("boxing-profile"));
   if (saved) {
     const image = new Image();
     image.src = saved.png;
     await image.decode();
-    face.getContext("2d").drawImage(image, 0, 0);
+    const ctx = opponentFace.getContext("2d");
+    ctx.clearRect(0, 0, 32, 32);
+    ctx.drawImage(image, 0, 0);
     profile = saved;
   }
 } catch {
@@ -34,7 +36,7 @@ try {
 }
 
 function preview() {
-  portrait($("preview"), pad, $("character").value, true);
+  portrait($("preview"), pad, $("cpu").value, true);
 }
 
 function select(button, value) {
@@ -52,7 +54,7 @@ for (const value of palette) {
   $("colors").append(button);
 }
 $("erase").onclick = () => select($("erase"), null);
-$("character").onchange = preview;
+$("cpu").onchange = preview;
 $("cpu").innerHTML = $("character").innerHTML;
 
 function remember() {
@@ -105,22 +107,20 @@ export function editor(update) {
     history.length = 0;
     $("character").value = profile.character;
     $("cpu").value = profile.cpu ?? "JIM";
-    $("mirror").checked = profile.mirror;
     $("colors").firstChild.click();
     brush.clearRect(0, 0, 32, 32);
-    brush.drawImage(face, 0, 0);
+    brush.drawImage(opponentFace, 0, 0);
     preview();
     $("studio").showModal();
   };
   $("save").onclick = () => {
-    const ctx = face.getContext("2d");
+    const ctx = opponentFace.getContext("2d");
     ctx.clearRect(0, 0, 32, 32);
     ctx.drawImage(pad, 0, 0);
     profile = {
       character: $("character").value,
       cpu: $("cpu").value,
-      mirror: $("mirror").checked,
-      png: face.toDataURL(),
+      png: opponentFace.toDataURL(),
     };
     try {
       localStorage.setItem("boxing-profile", JSON.stringify(profile));

@@ -1,18 +1,18 @@
 import { LocalMatch, advancePunch } from "./match.js";
 import { RemoteMatch } from "./network.js";
 import { draw, createFace, expression, portrait } from "./art.js";
-import { face, editor } from "./editor.js";
+import { opponentFace, editor } from "./editor.js";
 import { camera } from "./camera.js";
 
 const $ = (id) => document.getElementById(id);
 const ctx = $("scene").getContext("2d");
 const meters = document.querySelectorAll("meter");
-const cpuFace = createFace();
-expression(cpuFace);
+const myFace = createFace();
+let pendingFace;
 let phase = "home",
   profile,
   match = new LocalMatch(receive),
-  opponent = cpuFace;
+  rival;
 let audio,
   muted = false,
   countdown = 0,
@@ -41,8 +41,45 @@ function cue(text, seconds) {
   messageTime = seconds;
 }
 
+function showRival(character) {
+  rival = character;
+  $("rival").textContent = rival + (match instanceof LocalMatch ? " · CPU" : "");
+  portrait($("other"), opponentFace, rival);
+}
+
+function resetPortraits() {
+  pendingFace = null;
+  expression(myFace);
+  $("name").textContent = profile.character;
+  portrait($("mine"), myFace, profile.character);
+  showRival(profile.cpu ?? "JIM");
+}
+
+// The peer paints us. Only the latest image from this round can update our HUD.
+function receiveFace(png) {
+  if (typeof png !== "string" || !png.startsWith("data:image/png;base64,")) return;
+  const image = new Image();
+  pendingFace = image;
+  image.onload = () => {
+    if (pendingFace !== image || image.width !== 32 || image.height !== 32) return;
+    const front = myFace.getContext("2d");
+    front.clearRect(0, 0, 32, 32);
+    front.drawImage(image, 0, 0);
+    portrait($("mine"), myFace, profile.character);
+  };
+  image.src = png;
+}
+
 function receive(event) {
+  if (event.type === "face_texture") return receiveFace(event.png);
+  if (event.type === "character") {
+    if (Array.from($("character").options).some(option => option.value === event.character)) {
+      showRival(event.character);
+    }
+    return;
+  }
   if (event.type === "disconnect") {
+    pendingFace = null;
     phase = "result";
     $("pause").hidden = true;
     $("finish").hidden = false;
@@ -83,12 +120,7 @@ function receive(event) {
 
 editor((value) => {
   profile = value;
-  opponent = value.mirror ? face : cpuFace;
-  $("name").textContent = value.character;
-  portrait($("mine"), face, value.character);
-  const rival = value.cpu ?? "JIM";
-  $("rival").textContent = rival + " · CPU";
-  portrait($("other"), opponent, rival);
+  resetPortraits();
 });
 
 function send(action) {
@@ -133,8 +165,9 @@ export function startMatch(connection) {
   match = connection
     ? new RemoteMatch(connection.socket, connection.state, receive)
     : new LocalMatch(receive);
+  resetPortraits();
   match.send({ type: "character", character: profile.character });
-  match.send({ type: "face_texture", png: face.toDataURL() });
+  match.send({ type: "face_texture", png: opponentFace.toDataURL() });
   $("home").hidden = true;
   $("finish").hidden = true;
   $("hud").hidden = false;
@@ -174,6 +207,7 @@ $("back").onclick = () => {
   phase = "home";
   match.dispose?.();
   match = new LocalMatch(receive);
+  resetPortraits();
   $("finish").hidden = true;
   $("home").hidden = false;
   $("hud").hidden = true;
@@ -275,7 +309,7 @@ function render(now) {
     meters[index * 2].value = player.hp;
     meters[index * 2 + 1].value = player.stamina;
   });
-  draw(ctx, state, opponent, elapsed, phase === "home", fall, profile.cpu);
+  draw(ctx, state, opponentFace, elapsed, phase === "home", fall, rival);
   renderId = requestAnimationFrame(render);
 }
 let renderId = requestAnimationFrame(render);

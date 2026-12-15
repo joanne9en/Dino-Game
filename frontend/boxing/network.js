@@ -1,5 +1,6 @@
 // Supply an open /ws/boxing/{room_id}/{player_name} socket after matchmaking.
 // The server sends state.players in [self, opponent] order, using match.js units.
+// Relay character and face_texture to the peer only. The PNG depicts the recipient.
 // Transport ownership (connection, reconnection and closing) stays with the lobby.
 export class RemoteMatch {
   constructor(socket, initialState, onEvent) {
