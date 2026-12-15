@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><link rel="icon" href="data:," /><title>Dino Dash · 像素跑酷</title>
+  <link rel="stylesheet" href="style.css" />
+  <body>
+    <main>
+      <header>
+        <b>PI-MOTION　<span>✦</span>　PIXEL ARCADE</b
+        ><button id="enableCam">啟用 P1 鏡頭</button>
+      </header>
+      <div id="error" role="alert"></div>
+      <section>
+        <canvas id="game" width="1200" height="660"></canvas>
+        <div id="menu">
+          <h1>DINO<br><i>DASH</i></h1>
+          <label
+            >P1<select
+            ></select
+          ></label>
+          <label
+            >P2<select
+            ></select
+          ></label>
+          <label
+            >場景<select>
+              <option>沙漠峽谷</option>
+              <option>史前森林</option>
+              <option>火山世界</option>
+              <option>星空沙漠</option>
+              <option>自動輪替</option>
+            </select></label
+          >
+          <button id="solo">▶　單人遊戲</button
+          ><button id="duo">雙人本機競賽</button>
+        </div>
+        <button id="pause" hidden aria-label="暫停">Ⅱ</button>
+        <div id="dialog" hidden>
+          <h2 id="title"></h2>
+          <p id="result"></p>
+          <button id="resume">繼續</button><button id="home">回選單</button>
+        </div>
+      </section>
+      <footer>
+        <span>P1　↑ 跳躍　↓ 蹲下　　P2　W 跳躍　S 蹲下</span
+        ><span>金幣 +10　 ·　Esc 暫停</span>
+      </footer>
+      <aside id="monitor" hidden>
+        <div>
+          <video muted playsinline></video
+          ><canvas id="bones" width="320" height="240"></canvas>
+        </div>
+        <strong id="motionStatus"></strong
+        ><button id="resetPose">重新校準</button>
+      <label><input type="checkbox" id="assist">舉手代跳</label><span id="linkState"></span></aside><a style="color:white" href="/">返回體感測試頁</a>
+    </main>
+    <script src="js/game.js"></script>
+    <script type="module" src="js/motion.js"></script>
+  </body>
+</html>
