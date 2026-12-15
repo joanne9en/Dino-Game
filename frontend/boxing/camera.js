@@ -1,4 +1,5 @@
 import { PoseTracker } from "../js/pose_tracker.js";
+import { IMPACT } from "./match.js";
 
 export function camera(action, guard, enabled) {
   const $ = (id) => document.getElementById(id);
@@ -74,7 +75,7 @@ export function camera(action, guard, enabled) {
       );
       $("device").value = track.getSettings().deviceId;
       const model = new PoseTracker({
-        config: { quickGuard: true, boxing: true },
+        config: { quickGuard: true, boxing: true, impactMs: IMPACT * 1000 },
         onStatus: (message) => {
           if (token === generation) status(message);
         },
@@ -85,7 +86,7 @@ export function camera(action, guard, enabled) {
           $("calibrate").disabled = false;
           status(
             info.phase === "done"
-              ? "依序試試左拳、右拳和雙手格擋。"
+              ? "雙拳放在下巴兩旁，試試左右出拳，再抬到額頭兩側護頭格擋。"
               : info.message,
           );
         },

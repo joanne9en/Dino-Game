@@ -1,6 +1,6 @@
-export const PUNCH_DURATION = 0.24;
-export const IMPACT = 0.09;
-const INPUT_BUFFER = 0.06;
+export const PUNCH_DURATION = 0.4;
+export const IMPACT = 0.16;
+const INPUT_BUFFER = 0.1;
 
 export function advancePunch(player, dt) {
   const punch = player.punch;
@@ -68,13 +68,9 @@ export class LocalMatch {
 
     const current = player.punch;
     if (current) {
-      const readyAt = current.action === action ? PUNCH_DURATION : IMPACT;
-      if (current.elapsed < readyAt) {
-        // Keep one early input on the swing itself. Cancelling the swing also
-        // discards the follow-up, and only a started punch consumes stamina.
-        if (readyAt - current.elapsed <= INPUT_BUFFER) current.next = action;
-        return;
-      }
+      // Finish retracting either hand before starting the next punch.
+      if (current.elapsed >= PUNCH_DURATION - INPUT_BUFFER - 1e-9) current.next ??= action;
+      return;
     }
     player.stamina -= 10;
     player.thrown++;
@@ -123,7 +119,7 @@ export class LocalMatch {
         const swing = player.punch;
         const landed = advancePunch(player, dt);
         if (landed) this.hit(index);
-        if (swing.next && (!player.punch || (landed && swing.next !== swing.action))) {
+        if (swing.next && !player.punch) {
           if (state.players[1 - index].hp > 0) this.act(index, swing.next);
         }
       } else if (player.guard) {
