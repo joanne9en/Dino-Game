@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { PoseTracker } from "../frontend/js/pose_tracker.js";
+import { LocalMatch, IMPACT } from "../frontend/boxing/match.js";
 
 function fixture(config = {}, leftDir = 1) {
   const events = [];
@@ -250,9 +251,86 @@ for (const [dir, key, hand] of [[1, "LEAN_L", 15], [-1, "LEAN_R", 16]]) {
   });
 }
 
-const boxing = { boxing: true, quickGuard: true, impactMs: 160 };
+const boxing = { boxing: true, quickGuard: true, impactMs: IMPACT * 1000 };
 const chin = { x: 0.28, otherX: 0.28, y: -0.12, otherY: -0.12 };
 const forehead = { x: 0.2, otherX: 0.2, y: -0.68, otherY: -0.68 };
+// Nose is at -0.50 shoulder widths. Knuckles cover the eyes before wrists do.
+const cheekGuard = { x: 0.27, otherX: 0.31, y: -0.43, otherY: -0.49 };
+
+test("raising both fists before impact reduces damage, lowering them restores full damage", () => {
+  const { frame, states } = fixture(boxing);
+  const match = new LocalMatch(() => {});
+  const [me] = match.state.players;
+  for (const [time, pose, hp] of [[10, cheekGuard, 97], [510, chin, 87]]) {
+    match.act(1, "PUNCH_L");
+    frame(time, pose);
+    match.send({ type: "action", action: states.GUARD ? "GUARD" : "IDLE" });
+    match.tick(IMPACT);
+    assert.equal(me.hp, hp);
+    match.tick(0.25);
+  }
+  assert.equal(me.blocks, 1);
+});
+
+for (const dir of [1, -1]) {
+  test("boxing accepts uneven wrists near the nose, orientation " + dir, () => {
+    const { frame, states, events } = fixture(boxing, dir);
+    frame(10, chin);
+    frame(55, cheekGuard);
+    assert.equal(states.GUARD, true);
+    frame(90, { ...cheekGuard, otherY: -0.35 });
+    assert.equal(states.GUARD, true);
+    frame(130, chin);
+    assert.equal(states.GUARD, false);
+    assert.deepEqual(events, ["GUARD"]);
+  });
+
+  test("boxing allows close and wide two-hand guards, orientation " + dir, () => {
+    for (const x of [0, 0.49]) {
+      const { frame, states, events } = fixture(boxing, dir);
+      frame(10, chin);
+      frame(60, { ...cheekGuard, x, otherX: x });
+      frame(96, { ...cheekGuard, x, otherX: x });
+      assert.equal(states.GUARD, true);
+      assert.deepEqual(events, ["GUARD"]);
+    }
+  });
+}
+
+test("boxing rejects chin rest, one low hand, crossed or extended arms and lost wrists", () => {
+  for (const pose of [
+    { ...cheekGuard, y: -0.25, otherY: -0.25 },
+    { ...cheekGuard, otherY: chin.otherY },
+    { ...cheekGuard, x: -0.15 },
+    { ...cheekGuard, angle: 150 },
+    { ...cheekGuard, visibility: 0.1 },
+  ]) {
+    const { frame, states, count } = fixture(boxing);
+    frame(10, pose);
+    frame(60, pose);
+    assert.equal(states.GUARD, false);
+    assert.equal(count("GUARD"), 0);
+  }
+});
+
+test("boxing releases a cheek guard for a straight and restores it after impact", () => {
+  const { frame, states, events } = fixture(boxing);
+  frame(10, cheekGuard);
+  frame(80, { ...cheekGuard, angle: 146, depth: 0.39 });
+  assert.equal(states.GUARD, false);
+  frame(160, cheekGuard);
+  assert.equal(states.GUARD, false);
+  frame(240, cheekGuard);
+  assert.equal(states.GUARD, true);
+  assert.deepEqual(events, ["GUARD", "PUNCH_L"]);
+});
+
+test("a short jab aimed at nose height still registers beside a raised hand", () => {
+  const { frame, events } = fixture(boxing);
+  frame(10, { ...cheekGuard, y: -0.26, angle: 88, depth: 0.12 });
+  frame(90, { ...cheekGuard, angle: 112, depth: 0.26 });
+  assert.deepEqual(events, ["PUNCH_L"]);
+});
 
 for (const dir of [1, -1]) {
   test("boxing guards only with both hands covering the head, orientation " + dir, () => {

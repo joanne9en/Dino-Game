@@ -500,19 +500,26 @@ export class PoseTracker {
     const leftDir = this.baseline.leftDir;
     const faceOffset = (wrist, dir) => (wrist.x - faceX) * dir / sw;
 
-    // The wrist sits below the knuckles. At forehead height it is near the eyes.
-    const coversHead = (wrist, elbow, dir) => {
+    // The fist can cover the eyes while the wrist is still just below the nose.
+    // Only the original, tight forehead pose can preempt a punch. In the wider
+    // band, let the existing jab/swing checks run before accepting guard.
+    const coversHead = (wrist, elbow, dir, tight) => {
       const margin = this.states.GUARD ? 0.08 : 0;
       const side = faceOffset(wrist, dir);
       const height = (noseY - wrist.y) / sw;
-      return side >= 0.02 - margin && side <= 0.42 + margin &&
-        height >= 0.08 - margin && height <= 0.62 + margin &&
-        elbow.y - wrist.y >= (0.25 - margin) * sw &&
-        Math.abs(elbow.x - wrist.x) <= (0.45 + margin) * sw;
+      return side >= (tight ? 0.02 : -0.04) - margin &&
+        side <= (tight ? 0.42 : 0.52) + margin &&
+        height >= (tight ? 0.08 : -0.12) - margin &&
+        height <= (tight ? 0.62 : 0.76) + margin &&
+        elbow.y - wrist.y >= ((tight ? 0.25 : 0.18) - margin) * sw &&
+        Math.abs(elbow.x - wrist.x) <= ((tight ? 0.45 : 0.55) + margin) * sw;
     };
+    const bothCover = (tight) =>
+      coversHead(lw, lm[13], leftDir, tight) && coversHead(rw, lm[14], -leftDir, tight);
     const headGuard = this.config.boxing && lwVis > 0.45 && rwVis > 0.45 &&
-      coversHead(lw, lm[13], leftDir) && coversHead(rw, lm[14], -leftDir) &&
-      Math.max(armL.angle, armR.angle) < (this.states.GUARD ? 142 : 130);
+      Math.max(armL.angle, armR.angle) < (this.states.GUARD ? 142 : 130) &&
+      bothCover(false);
+    const foreheadGuard = headGuard && bothCover(true);
 
     // ---------------------------------------------------------
     // 2. Resolve punches before interpreting torso movement in this frame.
@@ -543,7 +550,7 @@ export class PoseTracker {
       }
 
       // Discard the lift into guard so it cannot become a jab on release.
-      if (headGuard) {
+      if (foreheadGuard) {
         const hist = this.armHistory[side];
         hist.splice(0, hist.length - 1);
         return;

@@ -98,6 +98,20 @@ canvas {
   font: 900 1.8cqw monospace;
   text-shadow: 2px 2px #140c20;
 }
+#guard-state {
+  position: absolute;
+  left: 3%;
+  top: 19%;
+  padding: 0.35em 0.7em;
+  background: #20122ee6;
+  color: #74eeef;
+  font-size: max(12px, 1.6cqw);
+  border-left: 0.3em solid currentColor;
+  pointer-events: none;
+}
+#guard-state.tired {
+  color: #ffcd56;
+}
 #hud div {
   display: grid;
   grid-template-columns: 5.5cqw 1fr;

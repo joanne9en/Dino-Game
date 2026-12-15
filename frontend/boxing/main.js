@@ -7,6 +7,7 @@ import { camera } from "./camera.js";
 const $ = (id) => document.getElementById(id);
 const ctx = $("scene").getContext("2d");
 const meters = document.querySelectorAll("meter");
+const guardState = $("guard-state");
 const myFace = createFace();
 let pendingFace;
 let phase = "home",
@@ -304,6 +305,14 @@ function render(now) {
     delta -= step;
   }
   const state = match.state;
+  const me = state.players[0];
+  const label = phase !== "fight" ? "" :
+    me.guard ? "格擋中" : me.exhausted ? "體力耗盡，放下雙手" : "";
+  if (guardState.textContent !== label) {
+    guardState.textContent = label;
+    guardState.hidden = !label;
+    guardState.classList.toggle("tired", me.exhausted);
+  }
   $("clock").textContent = String(Math.ceil(state.remaining)).padStart(2, "0");
   state.players.forEach((player, index) => {
     meters[index * 2].value = player.hp;

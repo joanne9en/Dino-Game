@@ -86,7 +86,7 @@ export function camera(action, guard, enabled) {
           $("calibrate").disabled = false;
           status(
             info.phase === "done"
-              ? "雙拳放在下巴兩旁，試試左右出拳，再抬到額頭兩側護頭格擋。"
+              ? "試試左右出拳，再將雙拳抬到眼睛兩側，手腕約與鼻子同高，手肘朝下。"
               : info.message,
           );
         },
