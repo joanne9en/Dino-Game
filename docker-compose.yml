@@ -22,5 +22,7 @@ services:
       - ./deploy/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./frontend/index.html:/usr/share/nginx/html/index.html:ro
       - ./frontend/js:/usr/share/nginx/html/js:ro
+      - ./frontend/boxing.html:/usr/share/nginx/html/boxing.html:ro
+      - ./frontend/boxing:/usr/share/nginx/html/boxing:ro
 volumes:
   data:

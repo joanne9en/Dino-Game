@@ -22,6 +22,14 @@ app = FastAPI(title="Pi-Motion Arcade PoC", version="0.1.0")
 if (FRONTEND_DIR / "js").exists():
     app.mount("/js", StaticFiles(directory=FRONTEND_DIR / "js"), name="js")
 
+if (FRONTEND_DIR / "boxing").is_dir():
+    app.mount("/boxing", StaticFiles(directory=FRONTEND_DIR / "boxing"), name="boxing")
+
+    @app.get("/boxing.html")
+    async def boxing() -> FileResponse:
+        return FileResponse(FRONTEND_DIR / "boxing.html")
+
+
 active_ws_clients = 0
 total_actions_received = 0
 recent_actions: deque[dict[str, Any]] = deque(maxlen=40)

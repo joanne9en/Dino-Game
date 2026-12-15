@@ -1,0 +1,315 @@
+import { LocalMatch, advancePunch } from "./match.js";
+import { RemoteMatch } from "./network.js";
+import { draw, createFace, expression, portrait } from "./art.js";
+import { opponentFace, editor } from "./editor.js";
+import { camera } from "./camera.js";
+
+const $ = (id) => document.getElementById(id);
+const ctx = $("scene").getContext("2d");
+const meters = document.querySelectorAll("meter");
+const myFace = createFace();
+let pendingFace;
+let phase = "home",
+  profile,
+  match = new LocalMatch(receive),
+  rival;
+let audio,
+  muted = false,
+  countdown = 0,
+  elapsed = 0,
+  fall = 0,
+  messageTime = 0;
+let motionGuard = false,
+  keyboardGuard = false,
+  pointerGuard = false;
+
+function beep(frequency, duration = 0.09) {
+  if (!audio || muted) return;
+  const tone = audio.createOscillator();
+  const volume = audio.createGain();
+  tone.type = "triangle";
+  tone.frequency.value = frequency;
+  tone.connect(volume).connect(audio.destination);
+  volume.gain.setValueAtTime(0.24, audio.currentTime);
+  volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + duration);
+  tone.start();
+  tone.stop(audio.currentTime + duration);
+}
+
+function cue(text, seconds) {
+  $("cue").textContent = text;
+  messageTime = seconds;
+}
+
+function showRival(character) {
+  rival = character;
+  $("rival").textContent = rival + (match instanceof LocalMatch ? " · CPU" : "");
+  portrait($("other"), opponentFace, rival);
+}
+
+function resetPortraits() {
+  pendingFace = null;
+  expression(myFace);
+  $("name").textContent = profile.character;
+  portrait($("mine"), myFace, profile.character);
+  showRival(profile.cpu ?? "JIM");
+}
+
+// The peer paints us. Only the latest image from this round can update our HUD.
+function receiveFace(png) {
+  if (typeof png !== "string" || !png.startsWith("data:image/png;base64,")) return;
+  const image = new Image();
+  pendingFace = image;
+  image.onload = () => {
+    if (pendingFace !== image || image.width !== 32 || image.height !== 32) return;
+    const front = myFace.getContext("2d");
+    front.clearRect(0, 0, 32, 32);
+    front.drawImage(image, 0, 0);
+    portrait($("mine"), myFace, profile.character);
+  };
+  image.src = png;
+}
+
+function receive(event) {
+  if (event.type === "face_texture") return receiveFace(event.png);
+  if (event.type === "character") {
+    if (Array.from($("character").options).some(option => option.value === event.character)) {
+      showRival(event.character);
+    }
+    return;
+  }
+  if (event.type === "disconnect") {
+    pendingFace = null;
+    phase = "result";
+    $("pause").hidden = true;
+    $("finish").hidden = false;
+    $("result").textContent = "連線中斷";
+    $("stats").textContent = "";
+    $("again").textContent = "切換單機對練";
+    cue("", 0);
+    return;
+  }
+  if (event.type === "hit") {
+    beep(event.blocked ? 430 : 112);
+    cue(event.blocked ? "BLOCK!" : "", 0.29);
+  }
+  if (event.type === "game_over") {
+    phase = "ending";
+    for (const player of event.state.players) {
+      player.hurt = player.block = player.windup = 0;
+    }
+    $("pause").hidden = true;
+    const [me, cpu] = event.state.players;
+    cue(!cpu.hp || !me.hp ? "K.O.!" : "TIME!", 1.2);
+    beep(790, 0.8);
+    $("result").textContent =
+      me.hp === cpu.hp ? "DRAW" : me.hp > cpu.hp ? "VICTORY!" : "DEFEAT";
+    $("stats").textContent =
+      "HP " +
+      me.hp +
+      "：" +
+      cpu.hp +
+      "　出拳 " +
+      me.thrown +
+      "　命中 " +
+      me.landed +
+      "　格擋 " +
+      me.blocks;
+  }
+}
+
+editor((value) => {
+  profile = value;
+  resetPortraits();
+});
+
+function send(action) {
+  if (phase === "fight") match.send({ type: "action", action });
+}
+
+function updateGuard() {
+  const held = motionGuard || keyboardGuard || pointerGuard;
+  if (held && match.state.players[0].exhausted) return;
+  if (held !== match.state.players[0].guard) send(held ? "GUARD" : "IDLE");
+  if (!held && match.state.players[0].exhausted) send("IDLE");
+}
+
+const stopCamera = camera(
+  (action) => {
+    updateGuard();
+    send(action);
+  },
+  (held) => {
+    motionGuard = held;
+    updateGuard();
+  },
+  (enabled) => {
+    // Register after the tracker so its latest pose is visible this frame.
+    if (enabled) {
+      cancelAnimationFrame(renderId);
+      renderId = requestAnimationFrame(render);
+    }
+    $("mode").textContent = enabled ? "● 體感已啟用" : "鍵盤模式";
+    $("motion").textContent = enabled ? "關閉體感" : "體感設定";
+    $("motion").onclick = enabled ? stopCamera : openCamera;
+  },
+);
+const openCamera = $("motion").onclick;
+
+// The future room screen can call startMatch with the connected socket
+// and the server's initial snapshot. A local round needs neither.
+export function startMatch(connection) {
+  audio ??= new AudioContext();
+  audio.resume();
+  match.dispose?.();
+  match = connection
+    ? new RemoteMatch(connection.socket, connection.state, receive)
+    : new LocalMatch(receive);
+  resetPortraits();
+  match.send({ type: "character", character: profile.character });
+  match.send({ type: "face_texture", png: opponentFace.toDataURL() });
+  $("home").hidden = true;
+  $("finish").hidden = true;
+  $("hud").hidden = false;
+  $("pause").hidden = false;
+  $("pause").textContent = "暫停";
+  $("again").textContent = "再戰一場";
+  phase = "countdown";
+  countdown = 3;
+  fall = 0;
+  cue("3", 1);
+  beep(380);
+}
+
+function pause() {
+  if (phase !== "fight" && phase !== "countdown") return;
+  phase = "paused";
+  keyboardGuard = pointerGuard = false;
+  $("pause").hidden = true;
+  $("finish").hidden = false;
+  $("again").textContent = "繼續對練";
+  $("result").textContent = "PAUSE";
+  $("stats").textContent = "";
+  cue("", 0);
+}
+
+$("start").onclick = () => startMatch();
+$("pause").onclick = pause;
+$("again").onclick = () => {
+  if (phase !== "paused") return startMatch();
+  phase = "countdown";
+  countdown = 3;
+  $("finish").hidden = true;
+  $("pause").hidden = false;
+  cue("3", 1);
+};
+$("back").onclick = () => {
+  phase = "home";
+  match.dispose?.();
+  match = new LocalMatch(receive);
+  resetPortraits();
+  $("finish").hidden = true;
+  $("home").hidden = false;
+  $("hud").hidden = true;
+  cue("", 0);
+};
+$("sound").onclick = () => {
+  muted = !muted;
+  $("sound").textContent = muted ? "音效 關" : "音效 開";
+};
+$("hud").hidden = true;
+
+function press(key) {
+  updateGuard();
+  if (key === "a") send("PUNCH_L");
+  if (key === "d") send("PUNCH_R");
+}
+window.addEventListener("keydown", (event) => {
+  if (
+    event.repeat ||
+    event.metaKey ||
+    event.ctrlKey ||
+    document.querySelector("dialog[open]")
+  )
+    return;
+  const key = event.key.toLowerCase();
+  if (key === "escape") pause();
+  if (key === "s") keyboardGuard = true;
+  press(key);
+});
+window.addEventListener("keyup", (event) => {
+  if (event.key.toLowerCase() === "s") {
+    keyboardGuard = false;
+    updateGuard();
+  }
+});
+window.addEventListener("blur", () => {
+  keyboardGuard = pointerGuard = false;
+  pause();
+});
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden) pause();
+});
+for (const button of document.querySelectorAll("[data-key]")) {
+  button.onpointerdown = (event) => {
+    button.setPointerCapture(event.pointerId);
+    if (button.dataset.key === "s") pointerGuard = true;
+    press(button.dataset.key);
+  };
+  button.onlostpointercapture = () => {
+    if (button.dataset.key === "s") {
+      pointerGuard = false;
+      updateGuard();
+    }
+  };
+}
+
+function advance(dt) {
+  if (phase === "paused" || phase === "result") return;
+  elapsed += dt;
+  if (messageTime > 0 && (messageTime -= dt) <= 0) $("cue").textContent = "";
+  if (phase === "countdown") {
+    const before = Math.ceil(countdown);
+    countdown -= dt;
+    if (countdown <= 0) {
+      phase = "fight";
+      cue("FIGHT!", 0.5);
+      beep(760, 0.4);
+    } else if (Math.ceil(countdown) !== before) {
+      cue(String(Math.ceil(countdown)), 1);
+      beep(380);
+    }
+  } else if (phase === "fight") {
+    updateGuard();
+    match.tick(dt);
+    if (match.state.players[1].windup && messageTime <= 0) cue("!", 0.22);
+  } else if (phase === "ending") {
+    // Finish the final swing visually after the scoring clock has stopped.
+    for (const player of match.state.players) advancePunch(player, dt);
+    fall = Math.min(1, fall + dt * 1.35);
+    if (messageTime <= 0) {
+      phase = "result";
+      $("finish").hidden = false;
+    }
+  }
+}
+
+let previous = performance.now();
+function render(now) {
+  let delta = Math.min(0.5, (now - previous) / 1000);
+  previous = now;
+  while (delta > 0) {
+    const step = Math.min(delta, 1 / 60);
+    advance(step);
+    delta -= step;
+  }
+  const state = match.state;
+  $("clock").textContent = String(Math.ceil(state.remaining)).padStart(2, "0");
+  state.players.forEach((player, index) => {
+    meters[index * 2].value = player.hp;
+    meters[index * 2 + 1].value = player.stamina;
+  });
+  draw(ctx, state, opponentFace, elapsed, phase === "home", fall, rival);
+  renderId = requestAnimationFrame(render);
+}
+let renderId = requestAnimationFrame(render);

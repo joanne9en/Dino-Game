@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <link rel="icon" href="data:," />
+  <title>Pixel Boxing · Pi-Motion Arcade</title>
+  <link rel="stylesheet" href="./boxing/style.css" />
+  <main>
+    <header>
+      <strong>PI-MOTION <span>ARCADE</span></strong
+      ><button id="sound">音效 開</button
+      ><button id="pause" hidden>暫停</button>
+    </header>
+    <section id="ring">
+      <canvas
+        id="scene"
+        width="960"
+        height="540"
+        aria-label="第一人稱拳擊擂台"
+      ></canvas>
+      <div id="hud">
+        <div>
+          <canvas id="mine"></canvas><b id="name">KAI</b
+          ><meter max="100" value="100"></meter
+          ><meter max="100" value="100"></meter>
+        </div>
+        <strong id="clock">60</strong>
+        <div>
+          <canvas id="other"></canvas><b id="rival">JIM · CPU</b
+          ><meter max="100" value="100"></meter
+          ><meter max="100" value="100"></meter>
+        </div>
+      </div>
+      <output id="cue"></output>
+      <div id="home">
+        <h1>PIXEL<br /><span>BOXING</span></h1>
+        <button class="primary" id="start">▶　開始對練</button>
+        <button id="edit">幫對手畫臉</button>
+        <button id="motion">體感設定</button>
+      </div>
+      <div id="finish" hidden>
+        <h2 id="result"></h2>
+        <p id="stats"></p>
+        <button class="primary" id="again">再戰一場</button
+        ><button id="back">回主選單</button>
+      </div>
+    </section>
+    <footer>
+      <button data-key="a"><kbd>A</kbd> 左拳</button
+      ><button data-key="s"><kbd>S</kbd> 按住格擋</button
+      ><button data-key="d"><kbd>D</kbd> 右拳</button
+      ><span id="mode">鍵盤模式</span>
+    </footer>
+  </main>
+  <dialog id="studio">
+    <h2>幫對手畫臉</h2>
+    <div class="columns">
+      <div>
+        <canvas id="pad" width="32" height="32"></canvas>
+        <div id="colors"></div>
+      </div>
+      <div>
+        <canvas id="preview" width="240" height="225"></canvas>
+        <label for="character">我的角色</label>
+        <select id="character" aria-label="角色">
+          <option>KAI</option>
+          <option>JIM</option>
+          <option>LEO</option>
+          <option>NOVA</option>
+          <option>REX</option>
+          <option>YUKI</option>
+          <option>ZED</option>
+        </select>
+        <label for="cpu">陪練對手</label>
+        <select id="cpu"></select>
+      </div>
+    </div>
+    <div class="tools">
+      <button id="erase">橡皮擦</button><button id="undo">復原</button
+      ><button id="clear">清除</button><button id="random">隨機表情</button>
+    </div>
+    <button class="primary" id="save">套用到對手</button>
+  </dialog>
+  <dialog id="setup">
+    <h2>體感設定</h2>
+    <div class="feed">
+      <video muted playsinline></video><canvas id="bones"></canvas>
+    </div>
+    <p id="status">請讓肩膀、手肘與手腕入鏡，再按開始校準。</p>
+    <select id="device" aria-label="攝影機">
+      <option value="">預設攝影機</option>
+    </select>
+    <p id="checks">○ 左拳　○ 右拳　○ 格擋</p>
+    <button id="calibrate">開始校準</button
+    ><button id="keyboard">使用鍵盤</button>
+    <button class="primary" id="ready" disabled>啟用體感</button>
+  </dialog>
+  <script type="module" src="./boxing/main.js"></script>
+</html>
