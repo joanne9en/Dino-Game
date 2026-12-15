@@ -1,6 +1,6 @@
 # Dino-Game · Pi-Motion Arcade
 
-這個專案包含恐龍跑酷遊戲與體感拳擊的開發規劃。目前可執行七種體感動作測試、WebSocket 通訊與樹莓派監控，雙人對戰仍在開發中。
+從遊戲大廳可進入拳擊單人對練、恐龍單人跑酷或本機雙人競賽，也可開啟七種體感動作測試與樹莓派監控。跨裝置對戰、伺服器判定及排行榜是後續規劃。
 
 > **NCNU Linux 系統管理（LSA）期末專題（5 人小組）**  
 > 以 **Raspberry Pi 3 Model B（Debian 13）** 搭配 **Tailscale Zero-Trust** 打造的跨網段像素風雙人體感對戰街機平台——玩家透過 Tailscale 連線，使用瀏覽器遊玩，無需額外購買硬體。
@@ -95,7 +95,15 @@ pip install -r backend/requirements.txt
 uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 ```
 
-啟動後打開瀏覽器前往 `http://localhost:8000` 即可測試（`localhost` 為瀏覽器信任來源，可直接開啟攝影機）。
+啟動後打開瀏覽器前往 `http://localhost:8000/`。使用鍵盤即可遊玩，體感模式需允許攝影機並連網載入 MediaPipe。
+
+| 頁面 | 目前可用功能 |
+| --- | --- |
+| `/boxing.html` | A、D 出拳，按住 S 格擋，Esc 暫停。可畫對手臉或在體感設定校準。 |
+| `/js/dino/index.html` | P1 用 ↑、↓ 跳躍及蹲下，也可用鏡頭。P2 用 W、S。Esc 暫停或繼續。 |
+| `/motion.html` | 鏡頭切換、七動作測試、WebSocket 延遲及系統監控。 |
+
+使用 Node.js 22.4 以上版本執行 `node --test tests/*.test.mjs`。另在服務啟動後執行 `node tests/smoke.mjs http://127.0.0.1:8000`，檢查大廳、遊戲資源、API 與 WebSocket。
 
 ### 2. 部署到 Raspberry Pi 3B（Docker Compose + Nginx + Tailscale HTTPS）
 
@@ -131,7 +139,7 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000
 sudo tailscale serve --bg 8000
 ```
 
-完成後，已連線且有存取權限的玩家可透過 `https://<host>.<tailnet>.ts.net/` 開啟體感測試頁。雙人連線對戰仍在開發中。
+完成後，已連線且有存取權限的玩家可透過 `https://<host>.<tailnet>.ts.net/` 開啟遊戲大廳。
 
 > **本機除錯替代方案**：若尚未開啟 Tailscale HTTPS，也可透過 SSH 本機埠轉發測試：
 > ```bash
@@ -152,13 +160,14 @@ sudo tailscale serve --bg 8000
 │   ├── sys_monitor.py       # （開發中）Pi 溫度、throttled、RAM 與連線監控模組
 │   └── requirements.txt     # Python 相依套件
 ├── frontend/
-│   ├── index.html           # 目前為體感 PoC 測試頁（後續擴充為大廳 + 排行榜 + 監控列）
-│   ├── boxing.html          # （開發中）像素風雙人拳擊與手繪臉畫板
-│   ├── dino.html            # （開發中）像素風雙人恐龍大逃殺
+│   ├── index.html           # 遊戲大廳
+│   ├── arcade/              # 大廳樣式與遊戲畫面預覽
+│   ├── motion.html          # 體感測試與監控
+│   ├── boxing.html          # 拳擊對練與手繪臉畫板
+│   ├── boxing/              # 拳擊程式及素材
 │   └── js/
 │       ├── pose_tracker.js  # 共用 MediaPipe 體感追蹤、3 秒校準與 7 動作判定
-│       ├── boxing.js     # （開發中）拳擊場景與貼圖
-│       └── dino.js       # （開發中）恐龍賽道與碰撞判定
+│       └── dino/            # 恐龍跑酷頁面、程式及字型
 ├── Dockerfile               # python:3.13-slim 後端映像檔
 ├── docker-compose.yml       # Nginx + FastAPI 與預留的 SQLite Volume
 ├── deploy/                  # nginx.conf 反向代理設定
@@ -189,7 +198,8 @@ sudo tailscale serve --bg 8000
 - [x] 驗證 B 完成，已用 v7 真人實測七種體感動作
 - [x] 開通 Tailscale HTTPS Certificates 並驗證 `tailscale serve` 正式網址
 - [x] 完成跳躍落地重設、出拳收手重設與防晃動調整
-- [ ] 5 人並行實作：雙人像素風拳擊（含手繪臉）、雙人像素風恐龍、SQLite 排行榜、Docker Compose（Nginx + FastAPI）自癒與壓測
+- [x] 整合遊戲大廳、拳擊對練與恐龍單人及本機雙人模式
+- [ ] 跨裝置雙人房間、伺服器判定、SQLite 排行榜及整合版部署壓測
 
 ---
 

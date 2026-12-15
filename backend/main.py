@@ -1,4 +1,4 @@
-"""Pi-Motion Arcade — Minimal FastAPI Server for PoC Dual Verification."""
+"""Pi-Motion Arcade — local game pages and motion diagnostics."""
 
 from __future__ import annotations
 
@@ -16,18 +16,22 @@ from fastapi.staticfiles import StaticFiles
 ROOT_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = ROOT_DIR / "frontend"
 
-app = FastAPI(title="Pi-Motion Arcade PoC", version="0.1.0")
+app = FastAPI(title="Pi-Motion Arcade", version="0.1.0")
 
-# Mount static assets (js, css, etc.)
-if (FRONTEND_DIR / "js").exists():
-    app.mount("/js", StaticFiles(directory=FRONTEND_DIR / "js"), name="js")
+# In Compose, Nginx serves the frontend and the API image contains only backend/.
+for folder in ("arcade", "boxing", "js"):
+    if (FRONTEND_DIR / folder).is_dir():
+        app.mount(f"/{folder}", StaticFiles(directory=FRONTEND_DIR / folder), name=folder)
 
-if (FRONTEND_DIR / "boxing").is_dir():
-    app.mount("/boxing", StaticFiles(directory=FRONTEND_DIR / "boxing"), name="boxing")
 
-    @app.get("/boxing.html")
-    async def boxing() -> FileResponse:
-        return FileResponse(FRONTEND_DIR / "boxing.html")
+@app.get("/boxing.html")
+async def boxing() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "boxing.html")
+
+
+@app.get("/motion.html")
+async def motion() -> FileResponse:
+    return FileResponse(FRONTEND_DIR / "motion.html")
 
 
 active_ws_clients = 0

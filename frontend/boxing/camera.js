@@ -111,7 +111,7 @@ export function camera(action, guard, enabled) {
       tracker = model;
       tracker.start();
       $("calibrate").disabled = false;
-      status("請讓肩膀、手肘與手腕入鏡，再按開始校準。");
+      status("請讓頭部、肩膀、手肘與手腕入鏡，再按開始校準。");
     } catch (error) {
       if (token !== generation) return;
       stop();

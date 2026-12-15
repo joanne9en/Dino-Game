@@ -133,13 +133,14 @@ pi-motion-arcade/
 │   ├── sys_monitor.py       # Pi 溫度、throttled、RAM、連線統計 API
 │   └── requirements.txt     # fastapi, uvicorn[standard]
 ├── frontend/
-│   ├── index.html           # 大廳入口 + 排行榜 + Pi 3B 即時系統監控列
+│   ├── index.html           # 大廳入口
+│   ├── arcade/              # 大廳樣式與遊戲預覽
+│   ├── motion.html          # 體感與連線測試、Pi 3B 監控
 │   ├── boxing.html          # 像素風拳擊（含開局手繪畫板）
-│   ├── dino.html            # 像素風多人恐龍大逃殺
+│   ├── boxing/              # 拳擊場景、臉部貼圖與動畫
 │   └── js/
 │       ├── pose_tracker.js  # 共用 MediaPipe.js + 3秒校準 + 速度判定 + 感應燈號
-│       ├── boxing.js     # 拳擊場景、臉部貼圖與動畫
-│       └── dino.js       # 恐龍賽道、寬容碰撞箱與多人同步
+│       └── dino/            # 恐龍跑酷入口、賽道、本機雙人與體感操作
 ├── Dockerfile               # 輕量 python:3.13-slim 後端映像檔
 ├── docker-compose.yml       # 多容器編排（nginx:alpine + FastAPI / restart: always / mem_limit / SQLite volume）
 ├── deploy/

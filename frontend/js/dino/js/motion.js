@@ -69,7 +69,7 @@ button.onclick = async () => {
   let stage = "找不到組員的 /js/pose_tracker.js，請確認部署位置";
   try {
     if (!tracker) {
-      const { PoseTracker } = await import("/js/pose_tracker.js?v=7");
+      const { PoseTracker } = await import("/js/pose_tracker.js");
       const instance = new PoseTracker({
         onCalibrationUpdate(info) {
           if (info.phase === "counting")
