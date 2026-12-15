@@ -1,4 +1,4 @@
-import { LocalMatch } from "./match.js";
+import { LocalMatch, advancePunch } from "./match.js";
 import { RemoteMatch } from "./network.js";
 import { draw, createFace, expression, portrait } from "./art.js";
 import { face, editor } from "./editor.js";
@@ -59,7 +59,6 @@ function receive(event) {
   if (event.type === "game_over") {
     phase = "ending";
     for (const player of event.state.players) {
-      player.punch = null;
       player.hurt = player.block = player.windup = 0;
     }
     $("pause").hidden = true;
@@ -237,6 +236,8 @@ function advance(dt) {
     match.tick(dt);
     if (match.state.players[1].windup && messageTime <= 0) cue("!", 0.22);
   } else if (phase === "ending") {
+    // Finish the final swing visually after the scoring clock has stopped.
+    for (const player of match.state.players) advancePunch(player, dt);
     fall = Math.min(1, fall + dt * 1.35);
     if (messageTime <= 0) {
       phase = "result";

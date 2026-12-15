@@ -1,3 +1,5 @@
+import { PUNCH_DURATION } from "./match.js";
+
 const [ring, boxer, gloves] = await Promise.all(
   ["ring", "jim", "gloves"].map(async (name) => {
     const image = new Image();
@@ -71,11 +73,49 @@ export function portrait(canvas, face, name, preview = false) {
       glove(ctx, side, 600 + side * 320, 327, 260, false);
 }
 
-function glove(ctx, side, x, y, width, blue) {
+// The blue sprite ends just below the wrist wrap. Draw the forearm in
+// the glove's local frame so rotation and foreshortening share one pivot.
+function forearm(ctx, width) {
+  ctx.save();
+  ctx.scale(width, width);
+  ctx.beginPath();
+  ctx.moveTo(-0.34, 0.81);
+  ctx.lineTo(0.1, 0.81);
+  ctx.lineTo(0.22, 1.32);
+  ctx.lineTo(0.29, 2.8);
+  ctx.lineTo(-0.64, 2.8);
+  ctx.lineTo(-0.49, 1.35);
+  ctx.closePath();
+  ctx.fillStyle = "#ff9950";
+  ctx.fill();
+  ctx.strokeStyle = "#200e2b";
+  ctx.lineWidth = 0.042;
+  ctx.stroke();
+  ctx.clip();
+  ctx.fillStyle = "#c85a30";
+  ctx.beginPath();
+  ctx.moveTo(-0.42, 0.85);
+  ctx.lineTo(-0.23, 0.85);
+  ctx.lineTo(-0.37, 1.44);
+  ctx.lineTo(-0.37, 2.8);
+  ctx.lineTo(-0.75, 2.8);
+  ctx.fill();
+  ctx.fillStyle = "#ffbe71";
+  ctx.beginPath();
+  ctx.moveTo(0.04, 0.96);
+  ctx.lineTo(0.13, 1.28);
+  ctx.lineTo(0.12, 1.86);
+  ctx.lineTo(0.04, 1.49);
+  ctx.fill();
+  ctx.restore();
+}
+
+function glove(ctx, side, x, y, width, blue, reach = 0) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(-side, 1);
-  ctx.rotate(0.15);
+  ctx.rotate(0.15 + reach * (blue ? 0.42 : 0.32));
+  if (blue) forearm(ctx, width);
   if (blue)
     ctx.drawImage(
       gloves,
@@ -106,7 +146,7 @@ function glove(ctx, side, x, y, width, blue) {
 function extension(player, side) {
   const action = side < 0 ? "PUNCH_L" : "PUNCH_R";
   return player.punch?.action === action
-    ? Math.sin((Math.PI * player.punch.elapsed) / 0.4)
+    ? Math.sin((Math.PI * player.punch.elapsed) / PUNCH_DURATION)
     : 0;
 }
 
@@ -134,8 +174,8 @@ export function draw(ctx, state, face, time, home, fall) {
   body(ctx, face, "JIM");
   for (const side of [-1, 1]) {
     const reach = extension(cpu, -side);
-    const distance = cpu.guard ? 146 : 325 - reach * 135;
-    const y = cpu.guard ? 280 : 330 + bob * 4 + cpu.windup * 110;
+    const distance = cpu.guard ? 146 : 325 - reach * 210;
+    const y = cpu.guard ? 280 : 330 + bob * 4 + cpu.windup * 110 - reach * 70;
     if (cpu.guard || reach) {
       ctx.strokeStyle = "#fff2e5";
       ctx.lineWidth = 85;
@@ -144,17 +184,17 @@ export function draw(ctx, state, face, time, home, fall) {
       ctx.lineTo(600 + side * distance, y);
       ctx.stroke();
     }
-    glove(ctx, side, 600 + side * distance, y, 305 + reach * 490, false);
+    glove(ctx, side, 600 + side * distance, y, 305 + reach * 490, false, reach);
   }
   ctx.restore();
   if (!home) {
     for (const side of [-1, 1]) {
       const reach = extension(me, side);
-      const x = 480 + side * (me.guard ? 128 : 314 - reach * 272);
+      const x = 480 + side * (me.guard ? 128 : 314 - reach * 286 + 32 * reach * (1 - reach));
       const y = me.guard
         ? 298
-        : 445 + bob - reach * 246 + (!me.hp ? fall * 260 : 0);
-      glove(ctx, side, x, y, 288 - reach * 78, true);
+        : 445 + bob - reach * 281 + (!me.hp ? fall * 260 : 0);
+      glove(ctx, side, x, y, 288 - reach * 90, true, reach);
     }
     if (me.hurt) {
       ctx.fillStyle = "rgba(255,35,67," + me.hurt + ")";

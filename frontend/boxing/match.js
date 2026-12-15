@@ -1,3 +1,15 @@
+export const PUNCH_DURATION = 0.4;
+const IMPACT = PUNCH_DURATION / 2;
+
+export function advancePunch(player, dt) {
+  const punch = player.punch;
+  if (!punch) return false;
+  const previous = punch.elapsed;
+  punch.elapsed += dt;
+  if (punch.elapsed >= PUNCH_DURATION) player.punch = null;
+  return previous < IMPACT && punch.elapsed >= IMPACT;
+}
+
 // Adapter boundary: replace LocalMatch with a socket client implementing the same
 // send(event), tick(seconds), state and onEvent contract. Only the host scores.
 export function fighter() {
@@ -94,12 +106,8 @@ export class LocalMatch {
     state.players.forEach((player, index) => {
       player.block = Math.max(0, player.block - dt);
       player.hurt = Math.max(0, player.hurt - dt);
-      const punch = player.punch;
-      if (punch) {
-        const previous = punch.elapsed;
-        punch.elapsed += dt;
-        if (previous < 0.2 && punch.elapsed >= 0.2) this.hit(index);
-        if (punch.elapsed >= 0.4) player.punch = null;
+      if (player.punch) {
+        if (advancePunch(player, dt)) this.hit(index);
       } else if (player.guard) {
         player.stamina = Math.max(0, player.stamina - dt * 8);
         if (!player.stamina) {
