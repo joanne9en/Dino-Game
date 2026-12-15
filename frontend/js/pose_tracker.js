@@ -500,6 +500,23 @@ export class PoseTracker {
     const leftDir = this.baseline.leftDir;
     const faceOffset = (wrist, dir) => (wrist.x - faceX) * dir / sw;
 
+    // Hands on the crown: the wrists sit near the temples and the elbows
+    // flare out beyond the shoulders. Use the visible bend in the image
+    // rather than estimated Z angles when both forearms point inward.
+    const onCrown = (wrist, elbow, dir) => {
+      const margin = this.states.GUARD ? 0.08 : 0;
+      const side = faceOffset(wrist, dir);
+      const height = (noseY - wrist.y) / sw;
+      return (elbow.visibility ?? 1) > 0.45 &&
+        side >= -0.08 - margin && side <= 0.48 + margin &&
+        height >= 0.02 - margin && height <= 0.78 + margin &&
+        elbow.y <= rawShoulderY + (0.06 + margin) * sw &&
+        faceOffset(elbow, dir) >= 0.65 - margin &&
+        (elbow.x - wrist.x) * dir >= (0.26 - margin) * sw;
+    };
+    const crownGuard = this.config.boxing && lwVis > 0.45 && rwVis > 0.45 &&
+      onCrown(lw, lm[13], leftDir) && onCrown(rw, lm[14], -leftDir);
+
     // The fist can cover the eyes while the wrist is still just below the nose.
     // Only the original, tight forehead pose can preempt a punch. In the wider
     // band, let the existing jab/swing checks run before accepting guard.
@@ -550,7 +567,7 @@ export class PoseTracker {
       }
 
       // Discard the lift into guard so it cannot become a jab on release.
-      if (foreheadGuard) {
+      if (crownGuard || foreheadGuard) {
         const hist = this.armHistory[side];
         hist.splice(0, hist.length - 1);
         return;
@@ -697,9 +714,9 @@ export class PoseTracker {
         Math.abs(rw.x - midX) <= 0.75 * sw;
       const elbowsEnter = armL.angle < 130 && armR.angle < 130;
 
-      if (inEnterBand && handsDist <= 1.20 && elbowsEnter) {
+      if (crownGuard || (inEnterBand && handsDist <= 1.20 && elbowsEnter)) {
         this.guardHoldFrames += 1;
-        const clearGuard = handsDist <= 0.85 && armL.angle < 115 && armR.angle < 115;
+        const clearGuard = crownGuard || (handsDist <= 0.85 && armL.angle < 115 && armR.angle < 115);
         const requiredFrames = this.config.quickGuard ? (clearGuard ? 1 : 2) : 3;
         if (this.guardHoldFrames >= requiredFrames) {
           this.states.GUARD = true;
@@ -726,7 +743,7 @@ export class PoseTracker {
         Math.abs(rw.x - midX) <= 0.92 * sw;
       const elbowsStay = armL.angle < 142 && armR.angle < 142;
 
-      if (!inStayBand || handsDist > 1.48 || !elbowsStay) {
+      if (!crownGuard && (!inStayBand || handsDist > 1.48 || !elbowsStay)) {
         this.guardHoldFrames = 0;
         this.states.GUARD = false;
       }

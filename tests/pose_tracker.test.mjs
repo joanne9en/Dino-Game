@@ -10,6 +10,7 @@ function fixture(config = {}, leftDir = 1) {
   function frame(time, {
     rise = 0, hand = 15, angle = 90, depth = 0.1, raised = false,
     shift = 0, x = 0, y = 0, otherX = 0, otherY = 0, visibility = 1,
+    elbowX = 0, elbowY = 0, otherElbowX = elbowX, otherElbowY = elbowY,
   } = {}) {
     const center = 0.5 + shift * 0.2;
     const lm = Array.from({ length: 17 }, () => ({ x: center, y: 0.5 - rise * 0.2 }));
@@ -17,6 +18,10 @@ function fixture(config = {}, leftDir = 1) {
     lm[12].x -= leftDir * 0.1;
     // x is measured in shoulder widths, positive toward that hand's own side.
     const dir = hand === 15 ? leftDir : -leftDir;
+    lm[hand - 2].x += dir * elbowX * 0.2;
+    lm[hand - 2].y += elbowY * 0.2;
+    lm[29 - hand].x -= dir * otherElbowX * 0.2;
+    lm[29 - hand].y += otherElbowY * 0.2;
     lm[hand].x += dir * x * 0.2;
     lm[hand].y += y * 0.2;
     lm[hand].visibility = visibility;
@@ -256,6 +261,52 @@ const chin = { x: 0.28, otherX: 0.28, y: -0.12, otherY: -0.12 };
 const forehead = { x: 0.2, otherX: 0.2, y: -0.68, otherY: -0.68 };
 // Nose is at -0.50 shoulder widths. Knuckles cover the eyes before wrists do.
 const cheekGuard = { x: 0.27, otherX: 0.31, y: -0.43, otherY: -0.49 };
+const crown = {
+  x: 0.32, otherX: 0.37, y: -0.74, otherY: -0.70,
+  elbowX: 1.04, otherElbowX: 1.01, elbowY: -0.41, otherElbowY: -0.37,
+};
+
+for (const dir of [1, -1]) {
+  test("both hands resting on the head with flared elbows, orientation " + dir, () => {
+    const { frame, states, events } = fixture(boxing, dir);
+    frame(10, chin);
+    frame(60, crown);
+    assert.equal(states.GUARD, true);
+    frame(105, { ...crown, x: 0.50, otherY: -0.48 });
+    assert.equal(states.GUARD, true);
+    frame(160, { ...crown, x: 0.73, otherX: 0.76 });
+    assert.equal(states.GUARD, false);
+    frame(520, crown);
+    assert.equal(states.GUARD, true);
+    frame(580, chin);
+    assert.equal(states.GUARD, false);
+    assert.deepEqual(events, ["GUARD", "GUARD"]);
+  });
+}
+
+test("a crown guard needs both arms raised and hands near the head", () => {
+  for (const pose of [
+    { ...crown, y: chin.y }, { ...crown, otherElbowY: 0.3 },
+    { ...crown, raised: true }, { ...crown, visibility: 0.1 },
+    { ...crown, x: 0.7, otherX: 0.7 },
+  ]) {
+    const { frame, states } = fixture(boxing);
+    frame(10, pose);
+    frame(50, pose);
+    assert.equal(states.GUARD, false);
+  }
+});
+
+test("a crown guard can follow a straight without canceling its impact", () => {
+  const { frame, events, states } = fixture(boxing);
+  frame(10, chin);
+  frame(70, { ...chin, angle: 145, depth: 0.39 });
+  frame(120, crown);
+  assert.equal(states.GUARD, false);
+  frame(230, crown);
+  assert.equal(states.GUARD, true);
+  assert.deepEqual(events, ["PUNCH_L", "GUARD"]);
+});
 
 test("raising both fists before impact reduces damage, lowering them restores full damage", () => {
   const { frame, states } = fixture(boxing);

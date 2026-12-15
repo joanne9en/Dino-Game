@@ -86,7 +86,7 @@ export function camera(action, guard, enabled) {
           $("calibrate").disabled = false;
           status(
             info.phase === "done"
-              ? "試試左右出拳，再將雙拳抬到眼睛兩側，手腕約與鼻子同高，手肘朝下。"
+              ? "試試左右出拳，再把雙手放在頭頂，手肘向兩側張開。骨架變黃代表格擋成功。"
               : info.message,
           );
         },
