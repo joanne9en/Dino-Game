@@ -1,0 +1,730 @@
+"use strict";
+const $ = (s) => document.getElementById(s),
+  c = $("game").getContext("2d"),
+  select = document.querySelectorAll("select"),
+  ink = "#321f39",
+  cream = "#fff2c6",
+  gold = "#ffcf39";
+const dinos = [
+  ["薄荷暴龍", "#69e7a1", "#159875", "#104645"],
+  ["蜜橘三角龍", "#ffad51", "#de593e", "#642839"],
+  ["莓果劍龍", "#ff8ba3", "#c74475", "#602249"],
+  ["藍莓甲龍", "#84befb", "#4863c2", "#262951"],
+];
+const maps = [
+  [
+    "#41cced",
+    "#fff6d6",
+    "#d49cb6",
+    "#c06256",
+    "#f99858",
+    "#ffc557",
+    "#aa4a3e",
+    "#793042",
+  ],
+  [
+    "#5cdbec",
+    "#e7ffb7",
+    "#84c1a0",
+    "#238579",
+    "#52af66",
+    "#b8e860",
+    "#915238",
+    "#5d3442",
+  ],
+  [
+    "#602857",
+    "#ffbd64",
+    "#a35165",
+    "#5f3448",
+    "#ae4a40",
+    "#ff9043",
+    "#612c3b",
+    "#341936",
+  ],
+  [
+    "#131d52",
+    "#977acf",
+    "#80548c",
+    "#493667",
+    "#8160a1",
+    "#b2a3ed",
+    "#49346c",
+    "#281b4c",
+  ],
+];
+let mode = 1,
+  state = "menu",
+  focus = 0,
+  t = 0,
+  d = 0,
+  clock = 0,
+  players = [],
+  items = [],
+  spawn = 0,
+  high = 0,
+  theme = 0;
+try {
+  high = Number(localStorage.dinoPixel) || 0;
+} catch {}
+select.forEach((s, i) => {
+  if (i < 2) {
+    dinos.forEach(([n]) => s.add(new Option(n)));
+    s.selectedIndex = i;
+    s.onfocus = () => (focus = i);
+  }
+  s.onchange = () => {
+    if (i < 2) focus = i;
+    else theme = s.selectedIndex % 4;
+  };
+});
+const { sin, cos, PI } = Math;
+function paint(p, f, s, w) {
+  c.fillStyle = f;
+  c.fill(p);
+  if (s) {
+    c.strokeStyle = s;
+    c.lineWidth = w;
+    c.stroke(p);
+  }
+}
+function path(str, f, s, w = 3) {
+  paint(new Path2D(str), f, s, w);
+}
+function oval(x, y, a, b, f, s, w = 3) {
+  const p = new Path2D();
+  p.ellipse(x, y, a, b, 0, 0, PI * 2);
+  paint(p, f, s, w);
+}
+function box(x, y, w, h, f, r = 0, s, l = 3) {
+  const p = new Path2D();
+  p.rect(x, y, w, h);
+  paint(p, f, s, l);
+}
+function at(x, y, k, fn) {
+  c.save();
+  c.translate(x, y);
+  c.scale(k, k);
+  fn();
+  c.restore();
+}
+function text(str, x, y, size, color = cream) {
+  c.font = Math.round(size * 0.61) + "px Pixel,monospace";
+  c.fillStyle = color;
+  c.fillText(str, x, y);
+}
+c.lineJoin = "round";
+c.lineCap = "round";
+c.imageSmoothingEnabled = false;
+const sprites = new Map();
+function stamp(id, x, y, scale, draw) {
+  if (!sprites.has(id)) {
+    const sheet = document.createElement("canvas");
+    sheet.width = 48;
+    sheet.height = 40;
+    const g = sheet.getContext("2d");
+    function r(x, y, w, h, color) {
+      g.fillStyle = color;
+      g.fillRect(Math.round(x), Math.round(y), w, h);
+    }
+    function e(x, y, a, b, color) {
+      for (let j = -b + 1; j < b; j++) {
+        const n = Math.round(a * Math.sqrt(1 - (j / b) ** 2));
+        r(x - n, y + j, n * 2, 1, color);
+      }
+    }
+    draw(r, e);
+    const edge = document.createElement("canvas");
+    edge.width = 48;
+    edge.height = 40;
+    const out = edge.getContext("2d");
+    for (const [i, j] of [
+      [1, 0],
+      [-1, 0],
+      [0, 1],
+      [0, -1],
+    ])
+      out.drawImage(sheet, i, j);
+    out.globalCompositeOperation = "source-in";
+    out.fillStyle = "#241932";
+    out.fillRect(0, 0, 48, 40);
+    out.globalCompositeOperation = "source-over";
+    out.drawImage(sheet, 0, 0);
+    sprites.set(id, edge);
+  }
+  const z = Math.round(scale * 5);
+  c.drawImage(
+    sprites.get(id),
+    Math.round(x) - 24 * z,
+    Math.round(y) - 38 * z,
+    48 * z,
+    40 * z,
+  );
+}
+function runner(i, x, y, size, phase, air = false, duck = false) {
+  const [, f, a] = dinos[i],
+    step = air ? 4 : Math.floor((phase * 2) / PI) % 4,
+    up = step % 2;
+  stamp("d" + i + step + duck, x, y, size, (r, e) => {
+    const belly = "#ffe5a2",
+      shine = "#d4ffcf",
+      b = duck ? 30 : 24 - up;
+    // Tail, feet and back plates.
+    for (let j = 0; j < 15; j++) {
+      const h = 2 + Math.floor(j * 0.48),
+        v = b - 4 + Math.floor(j * 0.33) + up;
+      r(3 + j, v, 1, h, a);
+      r(3 + j, v, 1, h - 1, f);
+    }
+    if (i === 3) {
+      e(5, b - 3, 4, 4, a);
+      r(3, b - 6, 3, 2, "#c7cbff");
+    }
+    const stride = [-4, 0, 4, 0, 5][step];
+    for (const sign of [-1, 1]) {
+      const sx = 21 + sign * (5 + stride * 0.65),
+        sy =
+          step === 4 && sign < 0
+            ? 34
+            : (step < 2 ? sign < 0 : sign > 0)
+              ? 33
+              : 37;
+      r(sx - 2, b + 2, 5, sy - b - 2, sign > 0 ? f : a);
+      r(sx - 2, sy - 2, 7, 2, sign > 0 ? f : a);
+      r(sx + 3, sy - 2, 2, 1, cream);
+    }
+    for (let n = 0; n < 4; n++) {
+      const px = 9 + n * 4,
+        py = b - 1 - n * 2 - (i === 2 && !duck ? 4 : 0);
+      e(px, py, 3, i === 2 ? 5 : 3, i === 2 ? "#ff7542" : a);
+      if (i === 2) r(px - 1, py - 4, 2, 3, gold);
+    }
+    e(21, b, 10, duck ? 5 : 8, a);
+    e(22, b - 1, 10, duck ? 5 : 8, f);
+    e(25, b + 2, 6, duck ? 3 : 5, belly);
+    if (i === 3) {
+      e(17, b - 3, 8, 5, a);
+      for (let j = 0; j < 3; j++) r(11 + j * 4, b - 5, 3, 2, "#bfd9fc");
+    } else {
+      r(14, b - 3, 3, 2, a);
+      r(18, b - 5, 2, 2, a);
+      r(18, b - 1, 2, 1, a);
+    }
+    r(27, b - 1, 6, 3, a);
+    r(28, b - 2, 5, 3, f);
+    r(32, b, 2, 2, f);
+    const h = duck ? 26 : 13 - up,
+      m = duck ? 3 : 7;
+    if (i === 1) {
+      e(23, h, 7, m + 2, a);
+      for (let j = 0; j < 3; j++) e(18, h - 4 + j * 4, 2, 2, cream);
+    } else if (!duck) {
+      for (let j = 0; j < 3; j++) r(20 + j, h + 3 - j * 4, 5, 3, a);
+    }
+    e(31, h, 9, m + 1, f);
+    r(29, h - 2, 13, m + 2, f);
+    r(36, h - 3, 6, 3, f);
+    r(40, h - 1, 4, 4, f);
+    r(32, h + 2, 11, 1, ink);
+    if (!duck) {
+      r(33, h + 3, 9, 3, ink);
+      r(35, h + 5, 5, 1, "#ff8088");
+      r(39, h + 3, 2, 1, "white");
+      r(31, h + 6, 10, 2, belly);
+      r(26, h - 6, 6, 1, shine);
+      r(24, h - 5, 2, 1, shine);
+    }
+    r(40, h - 1, 1, 2, ink);
+    r(28, h - (duck ? 3 : 4), 5, duck ? 4 : 6, "white");
+    r(30, h - 3, 3, duck ? 4 : 5, ink);
+    r(30, h - 3, 1, 1, "white");
+    r(25, h + 1, 3, 1, "#ff8d86");
+    if (i === 1) {
+      for (let n = 0; n < 4; n++) {
+        r(32 + n, h - m - n, 4 - n, 1, cream);
+        r(39 + n, h - 3 - n, 4 - n, 1, cream);
+      }
+    }
+    if (i === 3) r(24, h - m, 10, 2, a);
+  });
+}
+function coin(x, y) {
+  const frame = Math.floor(clock * 6) % 6;
+  stamp("coin" + frame, x, y + 20, 1, (r, e) => {
+    let w = [4, 4, 3, 2, 3, 4][frame];
+    e(24, 34, w, 4, "#a95716");
+    e(24, 33, w, 4, gold);
+    r(24 - w, 32, 1, 3, cream);
+    r(23, 31, 2, 4, "#ed8719");
+    r(23, 30, 2, 1, "white");
+  });
+}
+function hazard(kind) {
+  const beat = Math.floor(clock * 7) % 2;
+  stamp("h" + kind + beat, 0, 0, 1, (r, e) => {
+    if (kind === 0) {
+      for (let b of [-1, 1]) {
+        r(22 + b * 6, 26 + b * 2, 4, 7, "#287452");
+        r(22 + b * 4, 30 + b * 2, 5, 3, "#287452");
+        r(23 + b * 6, 25 + b * 2, 2, 6, "#93d64c");
+      }
+      r(20, 22, 8, 16, "#297050");
+      r(21, 20, 6, 17, "#78bc3c");
+      r(22, 21, 2, 15, "#cbed66");
+      for (let j = 0; j < 3; j++) r(25, 25 + j * 4, 1, 1, cream);
+      r(20, 18, 8, 2, "#e23971");
+      r(22, 16, 4, 4, "#ff7199");
+      r(23, 18, 2, 2, gold);
+    } else if (kind === 2) {
+      for (let n = 0; n < 15; n++) {
+        let y = 16 + (beat ? 1 : -1) * Math.floor(n * 0.58);
+        r(22 + n, y, 1, Math.ceil((16 - n) * 0.5), "#a855c8");
+        r(22 + n, y, 1, 2, "#f5b4ef");
+      }
+      e(23, 18, 8, 3, "#8140a1");
+      e(18, 16, 5, 4, "#e391f6");
+      r(12, 16, 6, 3, "#ff9928");
+      r(9, 18, 5, 1, gold);
+      r(15, 14, 3, 2, "white");
+      r(15, 15, 2, 2, ink);
+    } else if (kind === 4) {
+      for (let x of [17, 29]) r(x, 25, 3, 13, "#824733");
+      r(15, 26, 18, 6, cream);
+      for (let j = 0; j < 6; j++)
+        for (let x of [15, 21, 27])
+          r(x + Math.floor(j / 2), 26 + j, 3, 1, "#eb503a");
+    } else if (kind === 3) {
+      r(16, 29, 16, 9, "#8f422e");
+      r(18, 30, 14, 2, "#cc6740");
+      e(18, 33, 4, 5, "#ffbb65");
+      e(18, 33, 2, 3, "#894130");
+    } else if (kind === 1) {
+      r(15, 32, 18, 6, "#693c47");
+      r(17, 29, 14, 7, "#ac5753");
+      r(19, 26, 9, 6, "#d9855c");
+      r(19, 26, 8, 2, "#ffbe80");
+    } else {
+      e(24, 31, 7, 7, "#b4582c");
+      e(23, 30, 6, 6, "#ffd165");
+      for (let j = 0; j < 5; j++) {
+        const a = j * 1.26 + beat * 0.5;
+        r(22 + 4 * cos(a), 29 + 4 * sin(a), 2, 2, "#b4582c");
+      }
+    }
+  });
+}
+function landscape(h, y) {
+  const [sky, haze, far, cliff, rim, top, soil, deep] = maps[theme];
+  const H = Math.round(y / 5);
+  function tile(x, y, w, h, col) {
+    c.fillStyle = col;
+    c.fillRect(Math.floor(x) * 5, Math.floor(y) * 5, w * 5, h * 5);
+  }
+  function disc(x, y, r, f) {
+    for (let j = -r + 1; j < r; j++) {
+      let w = Math.round(Math.sqrt(r * r - j * j));
+      tile(x - w, y + j, w * 2, 1, f);
+    }
+  }
+  const gradient = c.createLinearGradient(0, 0, 0, y);
+  gradient.addColorStop(0, sky);
+  gradient.addColorStop(1, haze);
+  tile(0, 0, 240, H + 1, gradient);
+  for (let j = 0; j < 22; j++)
+    tile(
+      (j * 71) % 240,
+      H * 0.43 + (j % 9) * 3,
+      7 + (j % 7) * 5,
+      1,
+      "#ffffff35",
+    );
+  disc(181, H * 0.28, 16, "#fff4b845");
+  disc(181, H * 0.28, 12, "#fff6b5");
+  if (theme === 3) {
+    disc(185, H * 0.28 - 3, 11, "#494385");
+    for (let j = 0; j < 60; j++) {
+      let x = (j * 113) % 240,
+        b = (j * j) % 46;
+      tile(x, b, 1, 1, cream);
+      if (j % 9 === 0) {
+        tile(x - 1, b, 3, 1, cream);
+        tile(x, b - 1, 1, 3, cream);
+      }
+    }
+  } else
+    for (let j = 0; j < 5; j++) {
+      let x = ((j * 71 + 350 - ((d * 0.01) % 350)) % 350) - 55,
+        b = H * (0.18 + 0.1 * (j % 3));
+      for (let [dx, dy, w] of [
+        [0, 0, 45],
+        [6, -3, 31],
+        [15, -6, 18],
+        [19, -9, 10],
+        [49, 0, 5],
+      ])
+        tile(x + dx, b + dy, w, 3, theme === 2 ? "#fc9060" : cream);
+      tile(x, b + 2, 45, 2, "#ffc3b080");
+    }
+  for (let layer = 0; layer < 2; layer++) {
+    const scroll = d * (layer ? 0.048 : 0.018),
+      f = layer ? cliff : far;
+    for (let x = 0; x < 240; x++) {
+      const n = x + Math.floor(scroll),
+        z = n % 91,
+        j = Math.floor(n / 91),
+        u = Math.abs(z - 43);
+      let height =
+        theme === 2
+          ? 0.87 - u * 0.017
+          : theme === 1
+            ? 0.28 + 0.18 * cos(n * 0.12) + 0.11 * cos(n * 0.32)
+            : u < 10
+              ? 0.82
+              : u < 16
+                ? 0.72
+                : u < 21
+                  ? 0.48
+                  : u < 30
+                    ? 0.32
+                    : 0.17;
+      height = Math.max(0.06, height);
+      const b =
+        Math.floor(
+          (H *
+            (1 -
+              (layer ? 0.65 : 0.93) * (0.92 + 0.16 * sin(j * 23)) * height)) /
+            2,
+        ) * 2;
+      tile(x, b, 1, H - b, f);
+      if (layer) {
+        if (z < 43 && z % 11 < 5) tile(x, b, 1, H - b, "#ffcb852f");
+        tile(x, b, 1, 2, rim);
+        if (theme === 2 && u < 9)
+          tile(x, b, 1, 4 + Math.floor(4 * sin(z)), gold);
+        if (theme === 1) tile(x, b + 2, 1, 6, "#97dd67");
+        if (theme !== 1 && b < H - 15) tile(x, H - 14, 1, 2, "#37183836");
+      }
+    }
+  }
+  if (theme === 1)
+    for (let j = 0; j < 6; j++) {
+      let x = j * 55 - (Math.floor(d * 0.065) % 55);
+      tile(x, H - 32, 6, 32, "#653550");
+      tile(x + 4, H - 32, 2, 32, "#a65d48");
+      for (let n = -1; n <= 1; n++) {
+        disc(x + n * 10, H - 30 + Math.abs(n) * 5, 10, "#126657");
+        disc(x + n * 10, H - 34 + Math.abs(n) * 5, 9, "#3aaf66");
+        disc(x + n * 10 - 2, H - 38 + Math.abs(n) * 5, 5, "#a3da57");
+      }
+    }
+  for (let j = 0; j < 14; j++) {
+    let x = j * 21 - (Math.floor(d * 0.098) % 21);
+    disc(x, H, 7, deep);
+    disc(x - 3, H - 2, 5, soil);
+    for (let k = -3; k <= 3; k++)
+      tile(
+        x + k * 2,
+        H - 8 + Math.abs(k) * 2,
+        2,
+        9,
+        theme === 2 ? "#ed5d37" : k % 2 ? "#296462" : "#539866",
+      );
+    tile(x - 1, H - 10, 4, 3, "#fc8099");
+  }
+  tile(0, H - 3, 240, 42, deep);
+  for (let j = 0; j < 64; j++) {
+    let x = j * 4 - (Math.floor(d / 5) % 12);
+    tile(x, H + 3, 4, 4 + (j % 3), soil);
+    tile(x, H + 4, 3, 1, "#ffdf8944");
+    tile(x, H + 10 + (j % 5) * 2, 3, 2, soil);
+    tile(x, H + 22 + (j % 3) * 3, 2, 1, soil);
+  }
+  tile(0, H - 3, 240, 7, top);
+  tile(0, H - 4, 240, 1, cream);
+  for (let j = 0; j < 23; j++) {
+    let x = j * 12 - (Math.floor(d / 5) % 12);
+    tile(x, H - 2, 4, 1, cream);
+    tile(x + 6, H, 2, 1, rim);
+    tile(x, H + 4, 10, 2, rim);
+    tile(x + 1, H + 6, 4, 1, rim);
+  }
+}
+const score = (p) => Math.floor(p.time * 10) + p.coins * 10;
+function lane(index) {
+  const menu = state === "menu",
+    p = players[index],
+    h = 660 / mode,
+    y = mode === 1 ? 490 : 273,
+    k = mode === 1 ? 1 : 0.64;
+  c.save();
+  c.translate(0, index * h);
+  c.beginPath();
+  c.rect(0, 0, 1200, h);
+  c.clip();
+  landscape(h, y);
+  if (menu) {
+    oval(798, y, 180, 16, "#60263a44");
+    runner(
+      focus === 0 ? select[0].selectedIndex : select[1].selectedIndex,
+      798,
+      y,
+      1.95,
+      clock * 4,
+    );
+    at(1095, y, 1.2, () => hazard(0));
+    box(639, 38, 320, 53, ink, 27, cream);
+    text("BEST " + String(high).padStart(5, "0"), 700, 74, 28, gold);
+    text(
+      "P" + (focus + 1) + "   " + dinos[select[focus].selectedIndex][0],
+      684,
+      585,
+      36,
+    );
+  } else {
+    for (let item of items) {
+      at(item.x, y, k, () => hazard(item.type));
+      item.coins.forEach((q, j) => {
+        if (!q.taken[index]) coin(item.x + q.dx, y - k * q.height);
+      });
+    }
+    if (p.alive) {
+      oval(240, y, 76 * k, 9 * k, "#61233e4d");
+      if (!p.y)
+        for (let j = 0; j < 6; j++) {
+          let f = (d / 180 + j / 6) % 1;
+          oval(
+            192 - k * f * 130,
+            y - k * f * 30,
+            16 * k * f,
+            13 * k * f,
+            "#fff0b7aa",
+          );
+        }
+      runner(p.i, 240, y - p.y * k, k, t * 15, p.y > 0, p.crouch());
+    } else {
+      text("出局", 185, y - 24, 36, ink);
+    }
+    box(20, 16, 303, 51, ink, 25, cream);
+    text(
+      "P" + (index + 1) + "   " + String(score(p)).padStart(5, "0"),
+      42,
+      51,
+      26,
+    );
+    coin(232, 45);
+    text(p.coins, 257, 50, 23, gold);
+    box(475, 16, 250, 51, ink, 25, cream);
+    text(
+      "BEST " + String(Math.max(high, score(p))).padStart(5, "0"),
+      512,
+      51,
+      26,
+      gold,
+    );
+    drawLevel();
+    if (index) box(0, 0, 1200, 5, ink);
+  }
+  c.restore();
+}
+function start(n) {
+  mode = n;
+  state = "play";
+  spawn = t = d = 0;
+  previousType = -1;
+  items = [];
+  players = Array.from({ length: n }, (_, j) => ({
+    i: select[j].selectedIndex,
+    time: 0,
+    coins: 0,
+    alive: true,
+    y: 0,
+    v: 0,
+    key: false,
+    motion: false,
+    crouch() {
+      return !this.y && (this.key || this.motion);
+    },
+  }));
+  $("menu").hidden = $("dialog").hidden = true;
+  $("pause").hidden = false;
+}
+function input(j, a, source = "motion") {
+  let p = players[j];
+  if (!p) return;
+  if (a === "stand") p[source] = false;
+  if (state !== "play" || !p.alive) return;
+  if (a === "duck") p[source] = true;
+  if (a === "jump" && !p.y && !p.crouch()) p.v = 890;
+}
+window.dinoInput = (j, a) => input(j, a);
+addEventListener("dino-action", (e) =>
+  input(e.detail.player ?? 0, e.detail.action),
+);
+function pause() {
+  if (state === "pause") {
+    state = "play";
+    $("dialog").hidden = true;
+    return;
+  }
+  if (state !== "play") return;
+  state = "pause";
+  $("dialog").hidden = false;
+  $("title").textContent = "遊戲暫停";
+  $("result").textContent = "跳過地面障礙，蹲下閃避翼龍";
+  $("resume").textContent = "繼續";
+}
+$("solo").onclick = () => start(1);
+$("duo").onclick = () => start(2);
+$("pause").onclick = pause;
+$("resume").onclick = () => (state === "pause" ? pause() : start(mode));
+$("home").onclick = () => {
+  state = "menu";
+  mode = 1;
+  theme = select[2].selectedIndex % 4;
+  $("pause").hidden = $("dialog").hidden = true;
+  $("menu").hidden = false;
+};
+onkeydown = onkeyup = (e) => {
+  if (state === "menu") return;
+  const name = e.code,
+    down = e.type === "keydown";
+  if (name === "Escape" && down && !e.repeat) pause();
+  if (!["ArrowUp", "ArrowDown", "KeyW", "KeyS"].includes(name)) return;
+  e.preventDefault();
+  if (e.repeat) return;
+  const duck = name === "KeyS" || name === "ArrowDown";
+  if (down || duck)
+    input(
+      +name.startsWith("Key"),
+      duck ? (down ? "duck" : "stand") : "jump",
+      "key",
+    );
+};
+onblur = () => {
+  players.forEach((p) => (p.key = false));
+  if (state === "play") pause();
+};
+function end() {
+  state = "over";
+  $("pause").hidden = true;
+  $("dialog").hidden = false;
+  const scores = players.map(score);
+  high = Math.max(high, ...scores);
+  try {
+    localStorage.dinoPixel = high;
+  } catch {}
+  $("title").textContent =
+    mode === 1
+      ? "遊戲結束"
+      : scores[0] === scores[1]
+        ? "平手"
+        : (scores[0] > scores[1] ? "P1" : "P2") + " 獲勝";
+  $("result").textContent = scores
+    .map((s, i) => "P" + (i + 1) + "　" + s + " 分")
+    .join("　／　");
+  $("resume").textContent = "再玩一次";
+}
+// 難度設定：from 是開始秒數，gap 是障礙生成間隔（秒），fly 是翼龍機率。
+const LEVELS = [
+  { from: 0, name: "簡單", gap: [1.85, 2.15], fly: 0, color: "#81efac" },
+  { from: 15, name: "普通", gap: [1.65, 1.95], fly: 0.2, color: "#ffe268" },
+  { from: 30, name: "困難", gap: [1.45, 1.7], fly: 0.28, color: "#ffae59" },
+  { from: 60, name: "極難", gap: [1.28, 1.48], fly: 0.36, color: "#ff8888" },
+  { from: 90, name: "極限", gap: [1.16, 1.32], fly: 0.42, color: "#d3a1ff" },
+];
+const levelAt = (seconds) =>
+  LEVELS.reduce((n, l, i) => (seconds >= l.from ? i : n), 0);
+const speedAt = (seconds) => 430 + (715 - 430) * Math.min(1, seconds / 90);
+let previousType = -1;
+function drawLevel() {
+  const n = levelAt(t),
+    level = LEVELS[n];
+  box(790, 16, 298, 51, ink, 0, level.color);
+  text("LV." + (n + 1), 810, 51, 26, level.color);
+  text((speedAt(t) / 430).toFixed(2) + "x", 983, 51, 26, cream);
+  c.font = "bold 20px system-ui";
+  c.fillStyle = level.color;
+  c.fillText(level.name, 901, 49);
+  if (n > 0 && t - level.from < 1.45) {
+    box(474, 80, 252, 42, ink, 0, level.color);
+    text("LEVEL UP!", 531, 110, 26, level.color);
+  }
+}
+function step(dt) {
+  const v = speedAt(t),
+    k = mode === 1 ? 1 : 0.64;
+  t += dt;
+  d += v * dt;
+  spawn -= dt;
+  if (select[2].selectedIndex === 4) theme = Math.floor(t / 35) % 4;
+  if (spawn <= 0) {
+    const level = LEVELS[levelAt(t)];
+    const ground = [0, 1, 3, 4, 5];
+    // 高難度避免連續兩隻翼龍，讓跳躍與蹲下交替出現。
+    const type =
+      previousType < 0
+        ? 0
+        : previousType !== 2 && Math.random() < level.fly
+          ? 2
+          : ground[Math.floor(Math.random() * ground.length)];
+    previousType = type;
+    items.push({
+      x: 1300,
+      type,
+      coins: [-1, 0, 1].map((j) => ({
+        dx: j * 79,
+        height: type === 2 ? 28 : 222 - 30 * j * j,
+        taken: [],
+      })),
+    });
+    const [min, max] = level.gap;
+    spawn = min + Math.random() * (max - min);
+  }
+  for (const item of items) item.x -= v * dt;
+  items = items.filter((item) => item.x > -150);
+  players.forEach((p, j) => {
+    if (!p.alive) return;
+    p.time += dt;
+    p.v -= 2000 * dt;
+    p.y = Math.max(0, p.y + p.v * dt);
+    if (!p.y) p.v = 0;
+    for (const item of items) {
+      const dx = item.x - 240;
+      for (const q of item.coins) {
+        if (
+          !q.taken[j] &&
+          Math.abs(dx + q.dx) < 54 * k + 12 &&
+          q.height >= p.y - 20 &&
+          q.height <= p.y + (p.crouch() ? 74 : 157)
+        ) {
+          q.taken[j] = true;
+          p.coins++;
+        }
+      }
+      if (
+        Math.abs(dx) < k * 75 &&
+        (item.type === 2
+          ? !p.crouch() && p.y < 126
+          : p.y < [82, 54, 0, 46, 61, 61][item.type])
+      ) {
+        p.alive = false;
+        break;
+      }
+    }
+  });
+  if (players.every((p) => !p.alive)) end();
+}
+let last = performance.now();
+function frame(now) {
+  let dt = Math.min(0.1, (now - last) / 1000);
+  last = now;
+  if (state === "menu" || state === "play") clock += dt;
+  if (state === "menu") d += dt * 36;
+  while (state === "play" && dt > 0) {
+    step(Math.min(dt, 0.01));
+    dt -= 0.01;
+  }
+  for (let j = 0; j < mode; j++) lane(j);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
