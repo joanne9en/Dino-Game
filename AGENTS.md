@@ -11,15 +11,16 @@
   * 鏡頭一律使用玩家筆電內建鏡頭或外接 USB 鏡頭（插在筆電上，由瀏覽器取用，不接樹莓派）。
   * 不使用任何 GPIO 電子零件。
   * 樹莓派為 Headless 伺服器，不接外接螢幕；玩家各自使用筆電螢幕。
-* **遊戲人數範圍**：兩款遊戲（Wii 風格 3D 拳擊、3D 恐龍大逃殺）目前皆先鎖定 **最多 2 人對戰**。
+* **遊戲人數範圍**：兩款遊戲（像素風拳擊、像素風恐龍大逃殺）目前皆先鎖定 **最多 2 人對戰**。
 * **變更確認**：任何未確認的架構調整、硬體設定或系統服務修改，務必先與使用者討論並取得同意再執行。
 
 ## 3. 樹莓派維運注意事項
 * **提權指令**：樹莓派 `sudo` 需要輸入密碼，凡需 `sudo` 的指令請提供明確指令內容，交由使用者於樹莓派終端機自行執行。
 * **套件安裝**：在 Pi 3B（Debian 13 `aarch64`）上使用 `pip` 安裝套件時，建議加上 `--index-url https://pypi.org/simple` 以避免 `piwheels.org` 連線逾時。
-* **算力分離原則**：AI 姿態辨識（MediaPipe `PoseLandmarker Full`）與 3D 渲染（Three.js）皆跑在玩家瀏覽器端；樹莓派僅負責 FastAPI WebSocket 同步、權威判定、SQLite 排行榜與 ARM 系統監控。
+* **算力分離原則**：AI 姿態辨識（MediaPipe `PoseLandmarker Full`）與遊戲畫面渲染皆跑在玩家瀏覽器端；樹莓派僅負責 FastAPI WebSocket 同步、權威判定、SQLite 排行榜與 ARM 系統監控。
 
 ## 4. 資安與 Git 衛生
+* 唯一協作倉庫為 [joanne9en/Dino-Game](https://github.com/joanne9en/Dino-Game)。本機 `origin` 指向該倉庫，`main` 追蹤 `origin/main`。同步時確認目前分支，區分主線與尚未合併的功能分支。
 * 切勿將真實 Tailscale IP、個人帳號／Email、Wi-Fi SSID 或本機 SSH 金鑰路徑寫入要推送至公開 Repo 的檔案（如 `README.md`、程式碼或設定檔）。
 * 實機敏感連線資訊僅記錄於本機 `HANDOFF.md`（已列於 `.gitignore`）。
 
