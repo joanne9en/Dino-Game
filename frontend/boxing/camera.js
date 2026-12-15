@@ -74,7 +74,7 @@ export function camera(action, guard, enabled) {
       );
       $("device").value = track.getSettings().deviceId;
       const model = new PoseTracker({
-        config: { quickGuard: true },
+        config: { quickGuard: true, boxing: true },
         onStatus: (message) => {
           if (token === generation) status(message);
         },

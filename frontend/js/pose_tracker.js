@@ -63,7 +63,15 @@ function handReturned(recovery, arm, now) {
   recovery.peakDepth = Math.max(recovery.peakDepth, arm.depth);
   recovery.innerX = Math.min(recovery.innerX, arm.x);
   if (arm.y > 0.7 && arm.depth < 0.25) return true;
-  if (recovery.swing) return arm.x >= 0.15 && arm.x - recovery.innerX >= 0.22;
+  if (recovery.swing && arm.x >= 0.15 && arm.x - recovery.innerX >= 0.22) return true;
+  if (recovery.swing && !recovery.boxing) return false;
+  // A short jab can return to a high guard between two camera samples.
+  if (recovery.boxing && arm.angle < 115 && arm.depth <= 0.29 &&
+      recovery.peakDepth - arm.depth >= 0.075) return true;
+  if (recovery.swing && arm.angle < 102 && arm.depth < 0.20) {
+    // A held hook is also bent. Require actual movement back toward the guard.
+    return arm.x - recovery.innerX >= 0.15;
+  }
   if (arm.angle < 102 && arm.depth < 0.20) return true;
 
   // A sustained return to guard also counts, even if the wrist stays forward.
@@ -514,7 +522,7 @@ export class PoseTracker {
         arm.visible &&
         inPunchZone &&
         now >= this.cooldownUntil[key] &&
-        !this.states.DUCK
+        (this.config.boxing || !this.states.DUCK)
       ) {
         // Path 1: Clear elbow extension + forward wrist reach
         const elbowPunch =
@@ -529,9 +537,14 @@ export class PoseTracker {
           arm.vel >= this.config.punchVel &&
           arm.angle >= 105;
 
-        if (elbowPunch || zThrustPunch || swing) {
+        // Short, fast jabs often point straight into the lens. Require both
+        // elbow opening and forward speed so a stationary high guard stays quiet.
+        const shortJab = this.config.boxing && arm.angle >= 105 &&
+          arm.angleGain >= 14 && arm.depth >= 0.20 &&
+          arm.thrust >= 0.065 && arm.vel >= 0.55;
+        if (elbowPunch || zThrustPunch || shortJab || swing) {
           this.punchRecovery[side] = {
-            swing, peakDepth: arm.depth, innerX: arm.x, guardSince: null,
+            boxing: this.config.boxing, swing, peakDepth: arm.depth, innerX: arm.x, guardSince: null,
           };
           this.cooldownUntil[key] = now + 220;
           this.latchUntil[key] = now + 280;

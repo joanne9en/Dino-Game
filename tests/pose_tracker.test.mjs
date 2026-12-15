@@ -268,3 +268,35 @@ test("boxing still filters a single borderline guard frame", () => {
   frame(45, { x: 0.5, otherX: 0.5 });
   assert.equal(states.GUARD, true);
 });
+
+for (const [hand, action] of [[15, "PUNCH_L"], [16, "PUNCH_R"]]) {
+  test(action + " short jabs rearm after one clear return in boxing", () => {
+    const { frame, count } = fixture({ boxing: true, quickGuard: true });
+    const rest = { hand, angle: 92, depth: 0.16 };
+    const jab = { hand, angle: 109, depth: 0.25 };
+    frame(10, rest);
+    frame(80, jab);
+    assert.equal(count(action), 1);
+    frame(190, rest);
+    frame(300, jab);
+    frame(550, jab);
+    assert.equal(count(action), 2);
+  });
+}
+
+test("boxing accepts a straight in a low stance, without counting the dip", () => {
+  const { frame, states, count } = fixture({ boxing: true });
+  for (const time of [10, 50, 90, 130]) frame(time, { rise: -0.55 });
+  assert.equal(states.DUCK, true);
+  assert.equal(count("PUNCH_L"), 0);
+  frame(200, { rise: -0.55, angle: 142, depth: 0.4 });
+  assert.equal(count("PUNCH_L"), 1);
+});
+
+test("slow wrist drift and a stationary bent arm are not boxing jabs", () => {
+  const { frame, count } = fixture({ boxing: true });
+  for (let i = 0; i <= 10; i++) {
+    frame(10 + i * 30, { angle: 92 + i * 2, depth: 0.16 + i * 0.009 });
+  }
+  assert.equal(count("PUNCH_L"), 0);
+});
