@@ -1,0 +1,147 @@
+import { PoseTracker } from "../js/pose_tracker.js";
+
+export function camera(action, guard, enabled) {
+  const $ = (id) => document.getElementById(id);
+  const video = document.querySelector("video");
+  const dialog = $("setup");
+  const status = (message) => {
+    $("status").textContent = message;
+  };
+  const tests = new Set();
+  let stream,
+    tracker,
+    active = false,
+    generation = 0,
+    timeout;
+  function check(key) {
+    tests.add(key);
+    $("checks").textContent = ["PUNCH_L", "PUNCH_R", "GUARD"]
+      .map(
+        (name, index) =>
+          (tests.has(name) ? "✓ " : "○ ") + ["左拳", "右拳", "格擋"][index],
+      )
+      .join("　");
+    $("ready").disabled = tests.size !== 3;
+  }
+  function stop() {
+    generation++;
+    clearTimeout(timeout);
+    active = false;
+    guard(false);
+    enabled(false);
+    tracker?.stop();
+    tracker?.landmarker?.close();
+    tracker = null;
+    stream?.getTracks().forEach((track) => track.stop());
+    video.srcObject = null;
+    $("calibrate").disabled = true;
+    $("ready").disabled = true;
+  }
+
+  async function open() {
+    stop();
+    const token = generation;
+    tests.clear();
+    $("checks").textContent = "○ 左拳　○ 右拳　○ 格擋";
+    status("請允許使用攝影機");
+    try {
+      const id = $("device").value;
+      const source = await navigator.mediaDevices.getUserMedia({
+        video: id ? { deviceId: { exact: id } } : true,
+      });
+      if (token !== generation)
+        return source.getTracks().forEach((track) => track.stop());
+      stream = source;
+      const track = source.getVideoTracks()[0];
+      track.onended = () => {
+        if (token !== generation) return;
+        stop();
+        status("攝影機已中斷，請重新開啟。");
+      };
+      video.srcObject = source;
+      await video.play();
+      const devices = await navigator.mediaDevices.enumerateDevices();
+      if (token !== generation) return;
+      $("device").replaceChildren(
+        ...devices
+          .filter((d) => d.kind === "videoinput")
+          .map((d) => new Option(d.label, d.deviceId)),
+      );
+      $("device").value = track.getSettings().deviceId;
+      const model = new PoseTracker({
+        onStatus: (message) => {
+          if (token === generation) status(message);
+        },
+        onCalibrationUpdate(info) {
+          if (info.phase === "counting")
+            return status(info.warning || "保持自然站姿　" + info.remainingSec);
+          clearTimeout(timeout);
+          $("calibrate").disabled = false;
+          status(
+            info.phase === "done"
+              ? "依序試試左拳、右拳和雙手格擋。"
+              : info.message,
+          );
+        },
+        onAction({ action: key }) {
+          if (!["PUNCH_L", "PUNCH_R", "GUARD"].includes(key)) return;
+          if (active) {
+            if (key !== "GUARD") {
+              guard(false);
+              action(key);
+            }
+          } else check(key);
+        },
+        onFrame(frame) {
+          const held = frame.hasPose && frame.calibrated && frame.states.GUARD;
+          if (active) guard(held);
+          else if (held && !frame.calibrating) check("GUARD");
+        },
+      });
+      model.attach(video, $("bones"));
+      await model.init();
+      if (token !== generation) return model.landmarker.close();
+      tracker = model;
+      tracker.start();
+      $("calibrate").disabled = false;
+      status("請讓肩膀、手肘與手腕入鏡，再按開始校準。");
+    } catch (error) {
+      if (token !== generation) return;
+      stop();
+      status(
+        error.name === "NotAllowedError"
+          ? "請允許攝影機權限後重試，或選用鍵盤。"
+          : "無法啟動，請檢查鏡頭與網路，使用 localhost 或 HTTPS。",
+      );
+    }
+  }
+  $("motion").onclick = () => {
+    dialog.showModal();
+    open();
+  };
+  $("device").onchange = open;
+  $("calibrate").onclick = () => {
+    tests.clear();
+    $("checks").textContent = "○ 左拳　○ 右拳　○ 格擋";
+    $("ready").disabled = true;
+    $("calibrate").disabled = true;
+    tracker.baseline = null;
+    tracker.startCalibration(3000);
+    timeout = setTimeout(() => {
+      tracker.calibrating = false;
+      $("calibrate").disabled = false;
+      status("未取得足夠姿勢資料，請重新校準。");
+    }, 8000);
+  };
+  $("ready").onclick = () => {
+    active = true;
+    enabled(true);
+    dialog.close();
+  };
+  $("keyboard").onclick = () => dialog.close();
+  dialog.onclose = () => {
+    if (!active) stop();
+  };
+  window.addEventListener("pagehide", stop);
+  return stop;
+}
