@@ -305,7 +305,7 @@ export class PoseTracker {
       });
     }
 
-    this.drawOverlay(lm);
+    if (this.config.drawOverlay !== false) this.drawOverlay(lm);
 
     this.onFrame({
       fps,
@@ -536,7 +536,7 @@ export class PoseTracker {
           this.cooldownUntil[key] = now + 220;
           this.latchUntil[key] = now + 280;
           this.states[key] = true;
-          this.guardBlockUntil = now + 260;
+          this.guardBlockUntil = now + (this.config.quickGuard ? 90 : 260);
           this.emitAction(key, {
             depth: arm.depth,
             angle: Math.round(arm.angle),
@@ -619,13 +619,15 @@ export class PoseTracker {
     const prevGuard = this.states.GUARD;
 
     const visOk = lwVis > 0.45 && rwVis > 0.45;
-    const punchBlocking = now < this.guardBlockUntil || punching;
+    // Boxing can guard as soon as the hands actually return. The longer
+    // punch indicator is still used for jump and lean suppression.
+    const punchBlocking = now < this.guardBlockUntil || (!this.config.quickGuard && punching);
 
     if (punchBlocking || !visOk) {
       this.guardHoldFrames = 0;
       this.states.GUARD = false;
     } else if (!prevGuard) {
-      // Stricter ENTER thresholds + require 3 consecutive frames (~100ms)
+      // Strong two-hand guards can enter immediately in the boxing game.
       const inEnterBand =
         lw.y >= noseY - 0.35 * sw &&
         lw.y <= shoulderY + 0.68 * sw &&
@@ -637,7 +639,9 @@ export class PoseTracker {
 
       if (inEnterBand && handsDist <= 1.20 && elbowsEnter) {
         this.guardHoldFrames += 1;
-        if (this.guardHoldFrames >= 3) {
+        const clearGuard = handsDist <= 0.85 && armL.angle < 115 && armR.angle < 115;
+        const requiredFrames = this.config.quickGuard ? (clearGuard ? 1 : 2) : 3;
+        if (this.guardHoldFrames >= requiredFrames) {
           this.states.GUARD = true;
           if (now >= this.guardEmitCooldownUntil) {
             this.guardEmitCooldownUntil = now + 350;

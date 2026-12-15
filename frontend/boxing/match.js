@@ -1,5 +1,5 @@
-export const PUNCH_DURATION = 0.4;
-const IMPACT = PUNCH_DURATION / 2;
+export const PUNCH_DURATION = 0.24;
+export const IMPACT = 0.09;
 
 export function advancePunch(player, dt) {
   const punch = player.punch;
@@ -54,11 +54,16 @@ export class LocalMatch {
       player.exhausted = false;
       return;
     }
-    if (player.punch || player.exhausted) return;
+    if (player.exhausted) return;
     if (action === "GUARD") {
-      player.guard = player.stamina > 0;
+      // A raised guard cancels a swing. An unlanded punch deals no damage.
+      if (player.stamina > 0) {
+        player.punch = null;
+        player.guard = true;
+      }
     } else if (
       ["PUNCH_L", "PUNCH_R"].includes(action) &&
+      (!player.punch || (player.punch.action !== action && player.punch.elapsed >= IMPACT)) &&
       !player.guard &&
       player.stamina >= 10
     ) {

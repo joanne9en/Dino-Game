@@ -1,4 +1,4 @@
-import { PUNCH_DURATION } from "./match.js";
+import { IMPACT, PUNCH_DURATION } from "./match.js";
 
 const [ring, boxer, gloves] = await Promise.all(
   ["ring", "jim", "gloves"].map(async (name) => {
@@ -36,25 +36,48 @@ export function expression(canvas, style = 0) {
   if (style !== 2) ctx.fillRect(11, 22, 10, 2);
 }
 
-function body(ctx, face, name) {
+const uniforms = { KAI: 105, LEO: -95, NOVA: 168, REX: -115, YUKI: 76, ZED: 42 };
+const heads = new Map();
+await Promise.all(["NOVA", "REX", "YUKI", "ZED"].map(async name => {
+  const head = new Image();
+  head.src = new URL(name + ".svg", import.meta.url);
+  await head.decode();
+  heads.set(name, head);
+}));
+
+// Precompose the outfit once so the game never filters a full sprite per frame.
+const outfits = new Map([["JIM", boxer]]);
+function outfit(name) {
+  if (outfits.has(name)) return outfits.get(name);
+  const image = document.createElement("canvas");
+  image.width = boxer.width;
+  image.height = boxer.height;
+  const ctx = image.getContext("2d");
+  ctx.drawImage(boxer, 0, 0);
   ctx.save();
-  // All coordinates are relative to the 1199 x 1312 source sprite.
-  if (name !== "JIM") {
-    ctx.drawImage(boxer, 0, 0);
-    ctx.save();
-    ctx.beginPath();
-    ctx.rect(425, 528, 350, 230);
-    ctx.rect(290, 760, 610, 94);
-    ctx.clip();
-    ctx.filter = name === "KAI" ? "hue-rotate(105deg)" : "hue-rotate(-95deg)";
-    ctx.drawImage(boxer, 0, 420, 1199, 892, 0, 420, 1199, 892);
-    ctx.restore();
-    ctx.drawImage(boxer, 0, 0, 1199, 420, 0, 0, 1199, 420);
+  ctx.beginPath();
+  ctx.rect(425, 528, 350, 230);
+  ctx.rect(290, 760, 610, 94);
+  ctx.clip();
+  ctx.filter = "hue-rotate(" + uniforms[name] + "deg)";
+  ctx.drawImage(boxer, 0, 0);
+  ctx.restore();
+  if (heads.has(name)) {
+    ctx.clearRect(390, 0, 420, 410);
+    ctx.drawImage(heads.get(name), 333, 4, 534, 434);
+  } else {
     ctx.fillStyle = name === "KAI" ? "#235cff" : "#ff9c29";
     ctx.fillRect(451, 123, 296, 40);
     ctx.fillStyle = "#fff1be";
     ctx.fillRect(570, 129, 60, 26);
-  } else ctx.drawImage(boxer, 0, 0);
+  }
+  outfits.set(name, image);
+  return image;
+}
+
+function body(ctx, face, name) {
+  ctx.save();
+  ctx.drawImage(outfit(name), 0, 0);
   ctx.imageSmoothingEnabled = false;
   ctx.drawImage(face, 494, 170, 212, 212);
   ctx.restore();
@@ -145,12 +168,13 @@ function glove(ctx, side, x, y, width, blue, reach = 0) {
 
 function extension(player, side) {
   const action = side < 0 ? "PUNCH_L" : "PUNCH_R";
-  return player.punch?.action === action
-    ? Math.sin((Math.PI * player.punch.elapsed) / PUNCH_DURATION)
-    : 0;
+  if (player.punch?.action !== action) return 0;
+  const t = player.punch.elapsed;
+  if (t <= IMPACT) return Math.sin((Math.PI / 2) * (t / IMPACT));
+  return Math.cos((Math.PI / 2) * ((t - IMPACT) / (PUNCH_DURATION - IMPACT)));
 }
 
-export function draw(ctx, state, face, time, home, fall) {
+export function draw(ctx, state, face, time, home, fall, rival = "JIM") {
   const [me, cpu] = state.players;
   const bob = Math.sin(time * 5) * 3;
   ctx.save();
@@ -171,7 +195,7 @@ export function draw(ctx, state, face, time, home, fall) {
   if (!cpu.hp) ctx.rotate(fall * 1.53);
   ctx.scale(0.3, 0.3 + bob * 0.002 - cpu.hurt * 0.1);
   ctx.translate(-600 + cpu.hurt * 160, -1312);
-  body(ctx, face, "JIM");
+  body(ctx, face, rival);
   for (const side of [-1, 1]) {
     const reach = extension(cpu, -side);
     const distance = cpu.guard ? 146 : 325 - reach * 210;

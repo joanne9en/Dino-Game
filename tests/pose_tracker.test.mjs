@@ -248,3 +248,23 @@ for (const [dir, key, hand] of [[1, "LEAN_L", 15], [-1, "LEAN_R", 16]]) {
     assert.equal(count(key), 1);
   });
 }
+
+test("boxing accepts a clear guard on the first frame after the impact window", () => {
+  const { frame, states, count } = fixture({ quickGuard: true });
+  frame(10, { x: 0.6, otherX: 0.6 });
+  frame(80, { angle: 140, depth: 0.4 });
+  assert.equal(count("PUNCH_L"), 1);
+  frame(145);
+  assert.equal(states.GUARD, false);
+  frame(170);
+  assert.equal(states.GUARD, true);
+  assert.equal(count("GUARD"), 1);
+});
+
+test("boxing still filters a single borderline guard frame", () => {
+  const { frame, states } = fixture({ quickGuard: true });
+  frame(10, { x: 0.5, otherX: 0.5 });
+  assert.equal(states.GUARD, false);
+  frame(45, { x: 0.5, otherX: 0.5 });
+  assert.equal(states.GUARD, true);
+});

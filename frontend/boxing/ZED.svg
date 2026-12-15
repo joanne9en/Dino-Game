@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 13" shape-rendering="crispEdges">
+<!-- DiceBear Pixel Art, CC0 1.0, https://www.dicebear.com/styles/pixel-art/
+     Hair short05, adapted for the editable face layer. -->
+<path fill="#9c4127" stroke="#1f1028" stroke-width=".6" d="M4 2h8v1h1v3h1v2h-1v3h-1v1H4v-1H3V8H2V6h1V3h1V2Z"/>
+<path fill="#ce6936" d="M4 3h8v7h-1v1H5v-1H4Z"/>
+<path fill="#2d1439" d="M4 2h8v1h1v2h-1V4H4v1H3V3h1Z"/>
+<g stroke="#211128" stroke-width=".55"><path d="M9 1H8v3h1zM8 2H7v2h1zM10 0H9v3h1zM11 1h-1v1h1z" fill="#10b6be"/></g>
+<path d="M9 1H8v3h1zM8 2H7v2h1zM10 0H9v3h1zM11 1h-1v1h1z" fill="#10b6be"/>
+</svg>

@@ -26,7 +26,7 @@
         </div>
         <strong id="clock">60</strong>
         <div>
-          <canvas id="other"></canvas><b>JIM · CPU</b
+          <canvas id="other"></canvas><b id="rival">JIM · CPU</b
           ><meter max="100" value="100"></meter
           ><meter max="100" value="100"></meter>
         </div>
@@ -61,11 +61,18 @@
       </div>
       <div>
         <canvas id="preview" width="240" height="225"></canvas>
+        <label for="character">我的角色</label>
         <select id="character" aria-label="角色">
           <option>KAI</option>
           <option>JIM</option>
           <option>LEO</option>
+          <option>NOVA</option>
+          <option>REX</option>
+          <option>YUKI</option>
+          <option>ZED</option>
         </select>
+        <label for="cpu">陪練對手</label>
+        <select id="cpu"></select>
         <label><input type="checkbox" id="mirror" /> 套用到陪練</label>
       </div>
     </div>

@@ -47,7 +47,12 @@ export function camera(action, guard, enabled) {
     try {
       const id = $("device").value;
       const source = await navigator.mediaDevices.getUserMedia({
-        video: id ? { deviceId: { exact: id } } : true,
+        video: {
+          ...(id ? { deviceId: { exact: id } } : {}),
+          width: { ideal: 640 },
+          height: { ideal: 480 },
+          frameRate: { ideal: 30 },
+        },
       });
       if (token !== generation)
         return source.getTracks().forEach((track) => track.stop());
@@ -69,6 +74,7 @@ export function camera(action, guard, enabled) {
       );
       $("device").value = track.getSettings().deviceId;
       const model = new PoseTracker({
+        config: { quickGuard: true },
         onStatus: (message) => {
           if (token === generation) status(message);
         },
@@ -134,6 +140,8 @@ export function camera(action, guard, enabled) {
     }, 8000);
   };
   $("ready").onclick = () => {
+    // The calibration preview is hidden during play.
+    tracker.config.drawOverlay = false;
     active = true;
     enabled(true);
     dialog.close();

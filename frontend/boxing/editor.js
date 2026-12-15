@@ -53,6 +53,7 @@ for (const value of palette) {
 }
 $("erase").onclick = () => select($("erase"), null);
 $("character").onchange = preview;
+$("cpu").innerHTML = $("character").innerHTML;
 
 function remember() {
   history.push(brush.getImageData(0, 0, 32, 32));
@@ -103,6 +104,7 @@ export function editor(update) {
   $("edit").onclick = () => {
     history.length = 0;
     $("character").value = profile.character;
+    $("cpu").value = profile.cpu ?? "JIM";
     $("mirror").checked = profile.mirror;
     $("colors").firstChild.click();
     brush.clearRect(0, 0, 32, 32);
@@ -116,6 +118,7 @@ export function editor(update) {
     ctx.drawImage(pad, 0, 0);
     profile = {
       character: $("character").value,
+      cpu: $("cpu").value,
       mirror: $("mirror").checked,
       png: face.toDataURL(),
     };

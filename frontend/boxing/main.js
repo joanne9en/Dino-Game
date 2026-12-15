@@ -86,7 +86,9 @@ editor((value) => {
   opponent = value.mirror ? face : cpuFace;
   $("name").textContent = value.character;
   portrait($("mine"), face, value.character);
-  portrait($("other"), opponent, "JIM");
+  const rival = value.cpu ?? "JIM";
+  $("rival").textContent = rival + " · CPU";
+  portrait($("other"), opponent, rival);
 });
 
 function send(action) {
@@ -107,8 +109,14 @@ const stopCamera = camera(
   },
   (held) => {
     motionGuard = held;
+    updateGuard();
   },
   (enabled) => {
+    // Register after the tracker so its latest pose is visible this frame.
+    if (enabled) {
+      cancelAnimationFrame(renderId);
+      renderId = requestAnimationFrame(render);
+    }
     $("mode").textContent = enabled ? "● 體感已啟用" : "鍵盤模式";
     $("motion").textContent = enabled ? "關閉體感" : "體感設定";
     $("motion").onclick = enabled ? stopCamera : openCamera;
@@ -196,7 +204,10 @@ window.addEventListener("keydown", (event) => {
   press(key);
 });
 window.addEventListener("keyup", (event) => {
-  if (event.key.toLowerCase() === "s") keyboardGuard = false;
+  if (event.key.toLowerCase() === "s") {
+    keyboardGuard = false;
+    updateGuard();
+  }
 });
 window.addEventListener("blur", () => {
   keyboardGuard = pointerGuard = false;
@@ -212,7 +223,10 @@ for (const button of document.querySelectorAll("[data-key]")) {
     press(button.dataset.key);
   };
   button.onlostpointercapture = () => {
-    if (button.dataset.key === "s") pointerGuard = false;
+    if (button.dataset.key === "s") {
+      pointerGuard = false;
+      updateGuard();
+    }
   };
 }
 
@@ -261,7 +275,7 @@ function render(now) {
     meters[index * 2].value = player.hp;
     meters[index * 2 + 1].value = player.stamina;
   });
-  draw(ctx, state, opponent, elapsed, phase === "home", fall);
-  requestAnimationFrame(render);
+  draw(ctx, state, opponent, elapsed, phase === "home", fall, profile.cpu);
+  renderId = requestAnimationFrame(render);
 }
-requestAnimationFrame(render);
+let renderId = requestAnimationFrame(render);
