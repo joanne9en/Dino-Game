@@ -9,7 +9,7 @@ export const BOXING = {
   visibility: 0.45, minAngle: 15, minDepth: 0.05,
   angleJitter: 16, depthJitter: 0.07,
   threshold: { low: 0.6, medium: 0.5, high: 0.4 },
-  returnRatio: 0.25, confirmFrames: 2,
+  onlineTravel: 0.2, returnRatio: 0.25, confirmFrames: 2,
   syncBlockMs: 250, syncWindowMs: 300, leadRise: 0.25, trailRise: 0.12,
   pushTravel: 0.045, pushRatio: 0.3, slowTravel: 0.005,
 };
@@ -114,7 +114,13 @@ export class BoxingHands {
     for (const side of sides) this[side].frames = 0;
   }
 
-  update(arms, calibration, now, threshold, guarding, emit) {
+  update(arms, calibration, now, threshold, guarding, emit, onlineUntil) {
+    const online = onlineUntil !== undefined;
+    if (online !== this.online) {
+      this.lost();
+      this.blockUntil = 0;
+      this.online = online;
+    }
     if (now - this.last > BOXING.maxGapMs) this.lost();
     this.last = now;
     for (const side of sides) {
@@ -128,28 +134,69 @@ export class BoxingHands {
     }
 
     const { L, R } = arms;
+    // Keep only the last baseline pair, never a pending reach, while blocked.
+    if (online && (now < onlineUntil || guarding || now < this.blockUntil)) {
+      for (const side of sides) this[side].frames = 0;
+      this.history = [...this.history.slice(-1), {ts: now, L, R}];
+      return;
+    }
+    const recent = this.history.filter(s => now - s.ts <= BOXING.syncWindowMs);
+    // At low frame rates keep enough samples for two baseline frames
+    // and the first confirmation. The two-hand sync window stays fixed.
+    this.history = online && recent.length < 3 ? this.history.slice(-3) : recent;
+    const reaching = side => {
+      const a = arms[side];
+      if (!(a.ratio + 1e-9 >= threshold)) return false;
+      if (!online) return this[side].state === "READY";
+      // Require two baseline samples so a single bad frame cannot make
+      // a stationary arm look like a new punch when tracking stabilizes.
+      return ["angleRatio", "depthRatio"].some(key => {
+        if (!(a[key] + 1e-9 >= threshold)) return false;
+        const baseline = a[key] - BOXING.onlineTravel + 1e-9;
+        return this.history.some((sample, i) => i > 0 &&
+          sample[side][key] <= baseline && this.history[i - 1][side][key] <= baseline);
+      });
+    };
+    const candidates = sides.filter(reaching);
     if (Number.isFinite(L.ratio) && Number.isFinite(R.ratio)) {
-      this.history = this.history.filter(s => now - s.ts <= BOXING.syncWindowMs);
-      const sync = this.history.some(s => {
+      const sync = recent.some(s => {
         const l = s.L.y - L.y, r = s.R.y - R.y;
         const raised = Math.max(l, r) >= BOXING.leadRise && Math.min(l, r) >= BOXING.trailRise;
         const pushed = Math.min(L.depth - s.L.depth, R.depth - s.R.depth) >= BOXING.pushTravel;
         return raised || pushed;
       });
       // Slow simultaneous reaches may travel very little within the short window.
-      const slowPush = sides.every(key => this[key].state === "READY" &&
+      const slowPush = sides.every(key => (online || this[key].state === "READY") &&
         arms[key].depthRatio >= BOXING.pushRatio &&
-        this.history.some(s => arms[key].depth > s[key].depth + BOXING.slowTravel));
+        recent.some(s => arms[key].depth > s[key].depth + BOXING.slowTravel));
       // Foreshortening can flatten both depth traces. Check simultaneous
       // threshold crossings as well, without blocking an already held hand.
-      const bothReaching = sides.every(key => this[key].state === "READY" &&
-        arms[key].ratio + 1e-9 >= threshold);
-      if (sync || slowPush || bothReaching) {
+      if (sync || slowPush || candidates.length === 2) {
         this.blockUntil = now + BOXING.syncBlockMs;
-        this.history = [];
+        this.lost();
+      }
+    } else if (!online) this.history = [];
+
+    if (online) {
+      for (const side of sides) {
+        const hand = this[side];
+        if (now < this.blockUntil || !candidates.includes(side)) hand.frames = 0;
+        else if (++hand.frames >= BOXING.confirmFrames) {
+          this.lost();
+          emit(side, arms[side]);
+          break;
+        }
+      }
+      // A missing hand needs a new baseline when it becomes visible again.
+      for (const side of sides) {
+        if (!Number.isFinite(arms[side].ratio)) {
+          for (const sample of this.history) sample[side] = {};
+        }
       }
       this.history.push({ts: now, L, R});
-    } else this.history = [];
+      return;
+    }
+    if (Number.isFinite(L.ratio) && Number.isFinite(R.ratio)) this.history.push({ts: now, L, R});
 
     for (const side of sides) {
       const hand = this[side], a = arms[side];

@@ -633,7 +633,7 @@ export class PoseTracker {
           this.guardBlockUntil = now + (this.config.impactMs ?? 90);
           this.emitAction(key, { angle: arm.angle, depth: arm.depth,
             angleRatio: arm.angleRatio, depthRatio: arm.depthRatio });
-        });
+        }, this.config.onlinePunchUntil?.());
       for (const key of ["PUNCH_L", "PUNCH_R"]) this.states[key] = now < this.latchUntil[key];
     } else {
       checkPunch("L", lw, armL, armR);

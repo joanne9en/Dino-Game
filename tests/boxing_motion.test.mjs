@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { PoseTracker, SENSITIVITY } from "../frontend/js/pose_tracker.js";
 
-function setup(level = "medium") {
+function setup(level = "medium", interval = 50) {
   const actions = [], updates = [];
   const tracker = new PoseTracker({
     config: { boxing: true, quickGuard: true, sensitivity: SENSITIVITY[level] },
@@ -10,7 +10,7 @@ function setup(level = "medium") {
   });
   let now = 0;
   function frame(l = {}, r = {}) {
-    now += 50;
+    now += interval;
     const lm = Array.from({length: 17}, () => ({ x: .5, y: .5, visibility: 1 }));
     lm[0].y = .4;
     const world = lm.map(() => ({ x: 0, y: 0, z: 0 }));
@@ -160,4 +160,62 @@ test("exactly 25 percent does not rearm and invalid depths cannot rearm", () => 
   hold(2, {depth: .149});
   hold(2, {depth: .2});
   assert.deepEqual(actions, ["PUNCH_L", "PUNCH_L"]);
+});
+
+function onlineSetup(interval) {
+  const sim = setup("medium", interval);
+  let until = 0;
+  sim.tracker.config.onlinePunchUntil = () => until;
+  const record = sim.tracker.onAction;
+  sim.tracker.onAction = event => {
+    record(event);
+    if (event.action.startsWith("PUNCH_")) until = sim.tracker.boxingHands.last + 1000;
+  };
+  sim.calibrate();
+  return sim;
+}
+
+test("online: held reach never repeats, a partial return above threshold allows another punch", () => {
+  const {hold, actions} = onlineSetup();
+  hold(50, {angle: 130});
+  assert.deepEqual(actions, ["PUNCH_L"]);
+  hold(3, {angle: 114});
+  hold(2, {angle: 130});
+  assert.deepEqual(actions, ["PUNCH_L", "PUNCH_L"]);
+});
+
+test("online: ignore the opposite reach through cooldown and accept fresh depth travel", () => {
+  const {hold, actions} = onlineSetup();
+  hold(2, {depth: .3});
+  hold(25, {}, {depth: .5});
+  assert.deepEqual(actions, ["PUNCH_L"]);
+  hold(3, {}, {depth: .35});
+  hold(2, {}, {depth: .5});
+  assert.deepEqual(actions, ["PUNCH_L", "PUNCH_R"]);
+});
+
+test("online: simultaneous reaches and tracking recovery cannot fire a held hand", () => {
+  const {hold, actions} = onlineSetup();
+  hold(12, {angle: 130}, {angle: 150});
+  hold(8, {visibility: 0});
+  hold(25, {angle: 130});
+  assert.deepEqual(actions, []);
+  hold(3, {angle: 110});
+  hold(2, {angle: 130});
+  assert.deepEqual(actions, ["PUNCH_L"]);
+});
+
+test("online: a single erroneous retraction frame cannot retrigger a held punch", () => {
+  const {hold, frame, actions} = onlineSetup();
+  hold(30, {angle: 130});
+  frame({angle: 100});
+  hold(8, {angle: 130});
+  assert.deepEqual(actions, ["PUNCH_L"]);
+});
+
+test("online: two-frame confirmation still works with 125 ms between camera frames", () => {
+  const {hold, actions} = onlineSetup(125);
+  hold(4);
+  hold(2, {angle: 130});
+  assert.deepEqual(actions, ["PUNCH_L"]);
 });

@@ -29,7 +29,7 @@ TICK = 1 / 30
 # Match frontend/boxing/match.js so both modes feel the same.
 PUNCH_DURATION = 0.4
 IMPACT = 0.16
-INPUT_BUFFER = 0.1
+PUNCH_COOLDOWN = 1.0
 ROUND_SECONDS = 60.0
 
 rooms: dict[str, "Room"] = {}
@@ -48,6 +48,7 @@ class BoxingMatch:
 
     def __init__(self) -> None:
         self.players = [fighter(), fighter()]
+        self.next_punch = [0.0, 0.0]
         self.remaining = ROUND_SECONDS
         self.over = False
         self.events: list[dict[str, Any]] = []
@@ -70,12 +71,10 @@ class BoxingMatch:
             return
         if action not in ("PUNCH_L", "PUNCH_R") or player["guard"] or player["stamina"] < 10:
             return
-        current = player["punch"]
-        if current:
-            # Finish retracting before the next punch; buffer one follow-up.
-            if current["elapsed"] >= PUNCH_DURATION - INPUT_BUFFER - 1e-9 and not current.get("next"):
-                current["next"] = action
+        now = time.monotonic()
+        if now < self.next_punch[index] or player["punch"]:
             return
+        self.next_punch[index] = now + PUNCH_COOLDOWN
         player["stamina"] -= 10
         player["thrown"] += 1
         player["punch"] = {"action": action, "elapsed": 0.0}
@@ -107,9 +106,6 @@ class BoxingMatch:
                     self.hit(index)
                 if punch["elapsed"] >= PUNCH_DURATION:
                     player["punch"] = None
-                    follow = punch.get("next")
-                    if follow and self.players[1 - index]["hp"] > 0:
-                        self.act(index, follow)
             elif player["guard"]:
                 player["stamina"] = max(0.0, player["stamina"] - dt * 8)
                 if not player["stamina"]:

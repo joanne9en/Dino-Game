@@ -215,6 +215,7 @@ const stopCamera = camera(
     $("motion").textContent = enabled ? "關閉體感" : "體感設定";
     $("motion").onclick = enabled ? stopCamera : openCamera;
   },
+  () => remote() ? match.nextPunchAt : undefined,
 );
 const openCamera = $("motion").onclick;
 

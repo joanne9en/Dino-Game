@@ -17,7 +17,7 @@ function savedLevel() {
   return "medium";
 }
 
-export function camera(action, guard, enabled) {
+export function camera(action, guard, enabled, onlinePunchUntil) {
   const $ = (id) => document.getElementById(id);
   const level = $("sensitivity");
   level.value = savedLevel();
@@ -105,6 +105,7 @@ export function camera(action, guard, enabled) {
         config: {
           quickGuard: true,
           boxing: true,
+          onlinePunchUntil: () => active ? onlinePunchUntil?.() : undefined,
           impactMs: IMPACT * 1000 + GUARD_HOLDOFF_MS,
           sensitivity: SENSITIVITY[level.value] ?? 1,
         },

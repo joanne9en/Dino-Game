@@ -131,6 +131,16 @@ test("two players meet with a four-digit code and the server referees boxing", a
     assert.deepEqual(await host.next("hit"), { type: "hit", attacker: 1, blocked: true });
     const afterBlock = await waitForState(host, p => p[0].blocks === 1);
     assert.equal(afterBlock[0].hp, 97);
+    host.send({ type: "action", action: "IDLE" });
+    host.send({ type: "action", action: "PUNCH_R" });
+    // Wait beyond the original cooldown. An early request must never replay.
+    const ready = await waitForState(host, p => p[0].stamina === 100 && !p[0].guard);
+    assert.equal(ready[0].thrown, 1);
+    await new Promise(resolve => setTimeout(resolve, 1100));
+    host.send({ type: "action", action: "PUNCH_R" });
+    const next = await waitForState(host, p => p[0].thrown === 2);
+    assert.equal(next[0].punch.action, "PUNCH_R");
+    assert.equal(next[1].hp, 90);
   } finally {
     host.ws.close();
     guest.ws.close();

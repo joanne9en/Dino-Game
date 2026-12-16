@@ -5,6 +5,29 @@ import { PUNCH_DURATION } from "./match.js";
 // Relay character and face_texture to the peer only. The PNG depicts the recipient.
 // Transport ownership (connection, reconnection and closing) stays with the lobby.
 export class RemoteMatch {
+  nextPunchAt = 0;
+  pendingPunch = null;
+
+  // Resolve simultaneous left/right inputs together before sending either.
+  requestPunch(action) {
+    if (performance.now() < this.nextPunchAt) return false;
+    if (this.pendingPunch) {
+      if (this.pendingPunch !== action) this.pendingPunch = "cancelled";
+      return false;
+    }
+    this.pendingPunch = action;
+    this.punchFrame = requestAnimationFrame(() => {
+      const punch = this.pendingPunch;
+      this.pendingPunch = null;
+      const me = this.state.players[0];
+      if (punch === "cancelled" || this.socket.readyState !== 1 || this.state.over ||
+          this.lastGuard === "GUARD" || me.exhausted || me.stamina < 10) return;
+      this.socket.send(JSON.stringify({ type: "action", action: punch }));
+      this.nextPunchAt = performance.now() + 1000;
+    });
+    return true;
+  }
+
   constructor(socket, initialState, onEvent) {
     this.socket = socket;
     this.state = initialState;
@@ -29,6 +52,9 @@ export class RemoteMatch {
 
   send(event) {
     if (this.socket.readyState !== 1) return false;
+    if (event.type === "action" && ["PUNCH_L", "PUNCH_R"].includes(event.action)) {
+      return this.requestPunch(event.action);
+    }
     if (event.type === "rematch") this.lastGuard = undefined;
     if (event.type === "action" && ["GUARD", "IDLE"].includes(event.action)) {
       if (event.action === this.lastGuard) return true;
@@ -55,6 +81,7 @@ export class RemoteMatch {
   }
 
   dispose() {
+    if (this.pendingPunch) cancelAnimationFrame(this.punchFrame);
     this.socket.removeEventListener("message", this.receive);
     this.socket.removeEventListener("close", this.disconnect);
   }
