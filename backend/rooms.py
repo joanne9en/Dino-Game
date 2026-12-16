@@ -144,6 +144,8 @@ class Room:
         self.match: BoxingMatch | None = None
         self.loop: asyncio.Task[None] | None = None
         self.dino_scores: list[int | None] = [None, None]
+        self.ready: set[int] = set()
+        self.results: list[dict[str, int]] = [{}, {}]
         self.created = time.time()
 
     @property
@@ -169,6 +171,8 @@ class Room:
             self.stop_loop()
             self.loop = asyncio.create_task(self.run_boxing())
         else:
+            self.ready.clear()
+            self.results = [{}, {}]
             self.dino_scores = [None, None]
             seed = secrets.randbelow(2**31 - 1) + 1
             for seat in (0, 1):
@@ -206,6 +210,18 @@ class Room:
     async def handle(self, seat: int, msg: dict[str, Any]) -> None:
         kind = msg.get("type")
         peer = 1 - seat
+        if self.game == "dino" and not self.started:
+            if not self.full:
+                return
+            if kind == "ready" and not any(self.results):
+                self.ready.add(seat)
+                if len(self.ready) == 2:
+                    await self.start()
+                else:
+                    await self.send(peer, {"type": "peer_ready"})
+                return
+            if kind != "rematch" or not all(self.results):
+                return
         if kind == "rematch":
             if self.started or not self.full:
                 return
@@ -231,19 +247,39 @@ class Room:
 
         # Dino: relay the runner to the peer, judge once both are out.
         if kind in ("input", "snap", "profile"):
-            relay = {k: v for k, v in msg.items() if k in ("type", "action", "y", "v", "duck", "alive", "coins", "time", "dino")}
+            relay = {k: v for k, v in msg.items() if k in ("type", "action", "y", "v", "duck", "alive", "coins", "time", "dino", "delay", "buff", "bonus")}
             await self.send(peer, relay)
         elif kind == "dead" and self.started:
-            score = msg.get("score")
-            self.dino_scores[seat] = int(score) if isinstance(score, (int, float)) else 0
-            await self.send(peer, {"type": "snap", "alive": False, "coins": msg.get("coins"), "time": msg.get("time")})
+            if self.dino_scores[seat] is not None:
+                return
+            elapsed, coins = msg.get("time"), msg.get("coins")
+            if not (type(elapsed) in (int, float) and 0 <= elapsed <= 86400
+                    and type(coins) is int and 0 <= coins <= 300000):
+                return
+            bonus = msg.get("bonus", 0)
+            if type(bonus) is not int or not 0 <= bonus <= coins:
+                bonus = 0
+            ticks = int(elapsed * 10)
+            self.results[seat] = {"ticks": ticks, "coins": coins}
+            if bonus:
+                self.results[seat]["bonus"] = bonus
+            score = ticks + (coins + bonus) * 10
+            self.dino_scores[seat] = score
+            await self.send(peer, {"type": "snap", "alive": False, "bonus": bonus, "coins": coins, "time": msg.get("time")})
             if all(s is not None for s in self.dino_scores):
                 self.started = False
                 for s in (0, 1):
-                    await self.send(s, {"type": "over", "scores": [self.dino_scores[s], self.dino_scores[1 - s]]})
+                    await self.send(s, {
+                        "type": "over",
+                        "scores": [self.dino_scores[s], self.dino_scores[1 - s]],
+                        "results": [self.results[s], self.results[1 - s]],
+                    })
 
     async def leave(self, seat: int) -> None:
         self.seats[seat] = None
+        self.ready.clear()
+        self.rematch.clear()
+        self.results = [{}, {}]
         self.stop_loop()
         self.match = None
         self.started = False
@@ -319,7 +355,8 @@ async def play(websocket: WebSocket, game: str) -> None:
                         room.seats[1] = websocket
                         await reply({"type": "room", "code": code, "seat": 1})
                         await room.send(0, {"type": "peer_joined"})
-                        await room.start()
+                        if game == "boxing":
+                            await room.start()
                 elif kind == "ping":
                     await reply({"type": "pong", "t": msg.get("t")})
                 continue

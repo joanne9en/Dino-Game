@@ -327,7 +327,7 @@ function hazard(kind) {
     }
   });
 }
-function landscape(h, y) {
+function landscape(h, y, d) {
   const [sky, haze, far, cliff, rim, top, soil, deep] = maps[theme];
   const H = Math.round(y / 5);
   function tile(x, y, w, h, col) {
@@ -463,7 +463,109 @@ function landscape(h, y) {
     tile(x + 1, H + 6, 4, 1, rim);
   }
 }
-const score = (p) => Math.floor(p.time * 10) + p.coins * 10;
+const score = (p) => Math.floor(p.time * 10) + (p.coins + p.bonus) * 10;
+const powers = {
+  shield: ["護盾", "#73cdff", 0, ["0111110","1111111","1112111","1112111","0112110","0011100","0001000"]],
+  magnet: ["磁鐵", "#ff798c", 5, ["2200022","2200022","1100011","1100011","1100011","0111110","0011100"]],
+  star: ["無敵", "#ffe261", 3, ["0001000","0011100","1111111","0112110","0011100","0110110","0100010"]],
+  ice: ["冰凍", "#80efff", 3, ["1001001","0101010","0011100","1112111","0011100","0101010","1001001"]],
+  fog: ["迷霧", "#d8cafa", 2, ["0001100","0011110","0111111","1111111","0000000","2111120","0011112"]],
+  double: ["雙倍", "#ffc056", 5, ["0001110","1001001","0100001","0010010","0100100","1001000","0001111"]],
+};
+let bag = [], obstacleIndex = 0;
+function nextPower() {
+  if (!bag.length) bag = Object.keys(powers).filter(key => mode === 2 || key !== "fog");
+  return bag.splice(Math.floor(rand() * bag.length), 1)[0];
+}
+function active(p, key) {
+  return p.until[key] > t;
+}
+function collect(p, j, key) {
+  if (key === "shield") p.shield = true;
+  else if (key === "fog") {
+    if (online) send({type: "input", action: "fog"});
+    else players[1 - j].until.fog = t + powers.fog[2];
+    p.sentFog = t + 1;
+  } else p.until[key] = t + powers[key][2];
+}
+function badge(key, x, y, scale) {
+  const [, color, , pixels] = powers[key];
+  at(Math.round(x), Math.round(y), scale, () => {
+    box(-25,-25,50,50,ink,0,color,4);
+    pixels.forEach((row, i) => {
+      for (let j = 0; j < 7; j++) {
+        if (row[j] === "0") continue;
+        c.fillStyle = row[j] === "2" ? cream : color;
+        c.fillRect(j * 5 - 17, i * 5 - 17, 5, 5);
+      }
+    });
+  });
+}
+function powerDisplay(p, h) {
+  if (!p.alive) return;
+  if (active(p, "fog")) {
+    c.save();
+    c.globalAlpha = Math.min(1, (p.until.fog - t) * 4);
+    box(0, 71, 1200, h - 71, "#e9e1ff55");
+    for (let i = 0; i < 18; i++) {
+      const x = (i * 197 + (reducedMotion.matches ? 0 : clock * 85)) % 1550 - 350;
+      box(x, 80 + (i * 61) % (h - 88), 345, 48, "#f9faff72");
+    }
+    c.restore();
+  }
+  let x = 25;
+  for (const [key, [label, color]] of Object.entries(powers)) {
+    if (key === "shield" ? !p.shield : !active(p, key)) continue;
+    const width = key === "shield" ? 110 : 164;
+    box(x, h - 46, width, 39, ink, 0, color, 2);
+    badge(key, x + 21, h - 27, 0.55);
+    c.fillStyle = color;
+    c.font = "bold 21px system-ui";
+    c.fillText(label + (key === "shield" ? "" : " " + (p.until[key] - t).toFixed(1) + "s"), x + 43, h - 19);
+    x += width + 10;
+  }
+  if (p.sentFog > t) {
+    box(x,h - 46,158,39,ink);
+    c.font = "bold 20px system-ui";
+    c.fillStyle = cream;
+    c.fillText("已施放迷霧", x + 23, h - 19);
+  }
+}
+// Effects use elapsed animation time and never consume the shared course RNG.
+const reducedMotion = matchMedia("(prefers-reduced-motion: reduce)");
+function effects(p, y, k) {
+  for (const fx of p.fx) {
+    const age = (clock - fx.at) / fx.life;
+    if (age >= 1) continue;
+    c.save();
+    c.globalAlpha = 1 - age * age;
+    if (fx.type === "coin" || fx.type === "double") {
+      const top = y - k * fx.height - 32 - age * 44;
+      text(fx.type === "double" ? "+20" : "+10", 271, top + 3, 30, ink);
+      text(fx.type === "double" ? "+20" : "+10", 269, top, 30, gold);
+    } else {
+      const hit = fx.type === "hit";
+      if (hit && age < 0.32) {
+        c.strokeStyle = "#ff705a";
+        c.lineWidth = 14;
+        c.strokeRect(0, 0, 1200, 660 / mode);
+      }
+      for (let i = 0; i < 12; i++) {
+        const a = PI * i / 11;
+        c.fillStyle = hit ? [gold, "#ff685f", cream][i % 3] : cream;
+        const spread = (hit ? 190 : 120) * k * age;
+        c.fillRect(240 + cos(a) * (spread + 26), y - k * (hit ? 62 : 5)
+          - sin(a) * spread * (hit ? 1.6 : 0.55) + 42 * age * age, 8, 8);
+      }
+    }
+    c.restore();
+  }
+}
+function burst(p, type, height = 0) {
+  if (reducedMotion.matches) return;
+  p.fx = p.fx.filter(f => clock - f.at < f.life);
+  p.fx.push({type, height, at: clock, life: type === "land" ? 0.25 : 0.52});
+}
 function lane(index) {
   const menu = state === "menu",
     p = players[index],
@@ -475,7 +577,7 @@ function lane(index) {
   c.beginPath();
   c.rect(0, 0, 1200, h);
   c.clip();
-  landscape(h, y);
+  landscape(h, y, menu ? d : d - p.delay);
   if (menu) {
     const hop = menuHop();
     oval(798, y, 180 * (1 - hop / 400), 16, "#60263a44");
@@ -498,9 +600,19 @@ function lane(index) {
     );
   } else {
     for (let item of items) {
-      at(item.x, y, k, () => hazard(item.type));
+      const x = item.x + p.delay;
+      if (x < -600 || x > 1700) continue;
+      if (item.power && !item.got[index]) {
+        const px = x - 390, py = y - 87 * k + sin(clock * 5) * 4;
+        badge(item.power, px, py, 1);
+        box(px - 32, py - 61, 64, 29, ink);
+        c.fillStyle = powers[item.power][1];
+        c.font = "bold 19px system-ui";
+        c.fillText(powers[item.power][0], px - 19, py - 40);
+      }
+      at(x, y, k, () => hazard(item.type));
       item.coins.forEach((q, j) => {
-        if (!q.taken[index]) coin(item.x + q.dx, y - k * q.height);
+        if (!q.taken[index]) coin(x + q.dx, y - k * q.height);
       });
     }
     if (p.alive) {
@@ -516,26 +628,47 @@ function lane(index) {
             "#fff0b7aa",
           );
         }
+      if (p.shield || active(p, "star")) {
+        const star = active(p, "star");
+        oval(240, y - k * (p.y + 73), 115*k, 109*k, star ? "#ffee6b44" : "#57dcff40",
+          star ? gold : "#bafaff", 5);
+      }
       runner(p.i, 240, y - p.y * k, k, t * 15, p.y > 0, p.crouch());
     } else {
-      text("出局", 185, y - 24, 36, ink);
+      box(182, y - 64, 116, 48, ink);
+      c.font = "bold 24px system-ui";
+      c.fillStyle = "#ffaca0";
+      c.fillText("出局", 216, y - 31);
     }
+    effects(p, y, k);
     const tag = online ? (index ? "對手" : "你") : "P" + (index + 1);
     box(20, 16, 303, 51, ink, 25, online && !index ? gold : cream);
-    text(tag + "   " + String(score(p)).padStart(5, "0"), 42, 51, 26, online && !index ? gold : cream);
+    const tagColor = online && !index ? gold : cream;
+    c.font = "bold 22px system-ui";
+    c.fillStyle = tagColor;
+    c.fillText(tag, 38, 50);
+    text(String(score(p)).padStart(5, "0"), 103, 51, 26, tagColor);
     if (online && !p.alive && index === 0 && players[1]?.alive)
       text("等待對手完賽…", 470, y - 120, 34, ink);
-    coin(232, 45);
-    text(p.coins, 257, 50, 23, gold);
-    box(475, 16, 250, 51, ink, 25, cream);
-    text(
-      "BEST " + String(Math.max(high, score(p))).padStart(5, "0"),
-      512,
-      51,
-      26,
-      gold,
-    );
-    drawLevel();
+    at(229, 42, 0.65, () => coin(0, 0));
+    text(p.coins, 251, 50, 22, gold);
+    if (mode === 2) {
+      const other = players[1 - index];
+      const gap = p.coins - other.coins;
+      const label = !p.alive ? "出局" : !other.alive ? "存活中"
+        : gap === 0 ? "金幣持平" : gap > 0 ? "金幣領先 " + gap : "金幣落後 " + -gap;
+      const color = !p.alive ? "#ff958e" : gap > 0 || !other.alive ? "#76f4bc" : cream;
+      box(354, 16, 402, 51, ink, 0, color);
+      text((Math.floor(p.time * 10) / 10).toFixed(1) + "s", 375, 51, 27, cream);
+      c.font = "bold 23px system-ui";
+      c.fillStyle = color;
+      c.fillText(label, 536, 50, 201);
+    } else {
+      box(475, 16, 250, 51, ink, 25, cream);
+      text("BEST " + String(Math.max(high, score(p))).padStart(5, "0"), 512, 51, 26, gold);
+    }
+    powerDisplay(p, h);
+    drawLevel(p);
     if (index) box(0, 0, 1200, 5, ink);
     if (online && !index) {
       // Gold frame marks your own lane.
@@ -546,15 +679,27 @@ function lane(index) {
   }
   c.restore();
 }
+const controls = $("controls").textContent, rules = $("rules").textContent;
 function start(n) {
+  $("podium").hidden = true;
+  $("controls").textContent = online ? "金框是你　↑ 跳躍　↓ 蹲下" : controls;
+  $("rules").textContent = n === 2 ? "先比存活時間（0.1 秒） · 同時出局比金幣" : rules;
   mode = n;
   state = "play";
   spawn = t = d = 0;
   previousType = -1;
+  obstacleIndex = 0;
+  bag = Object.keys(powers).filter(key => key !== "shield" && (n === 2 || key !== "fog"));
   items = [];
   players = Array.from({ length: n }, (_, j) => ({
     i: online && j ? (online.peerDino ?? 1) : select[j].selectedIndex,
     remote: Boolean(online && j),
+    delay: 0,
+    shield: false,
+    until: {},
+    bonus: 0,
+    jumpUntil: -1,
+    fx: [],
     time: 0,
     coins: 0,
     alive: true,
@@ -570,16 +715,20 @@ function start(n) {
   // An online race cannot be paused.
   $("pause").hidden = Boolean(online);
 }
+function tryJump(p) {
+  if (p.jumpUntil < t || p.y || p.v || p.crouch()) return;
+  p.jumpUntil = -1;
+  p.v = 890;
+  if (online && !p.remote) send({ type: "input", action: "jump" });
+}
 function input(j, a, source = "motion") {
   let p = players[j];
   if (!p) return;
   if (a === "stand") p[source] = false;
   if (state !== "play" || !p.alive) return;
   if (a === "duck") p[source] = true;
-  if (a === "jump" && !p.y && !p.crouch()) {
-    p.v = 890;
-    if (online && !p.remote) send({ type: "input", action: "jump" });
-  }
+  if (a === "jump") p.jumpUntil = t + 0.15;
+  tryJump(p);
 }
 window.dinoInput = (j, a) => input(j, a);
 addEventListener("dino-action", (e) =>
@@ -647,6 +796,9 @@ $("resume").onclick = () => {
 };
 $("home").onclick = () => {
   leave();
+  $("controls").textContent = controls;
+  $("rules").textContent = rules;
+  $("podium").hidden = true;
   state = "menu";
   mode = 1;
   theme = select[2].selectedIndex % 4;
@@ -673,6 +825,29 @@ onblur = () => {
   players.forEach((p) => (p.key = false));
   if (state === "play") pause();
 };
+function podium(results, labels) {
+  const [a, b] = results;
+  const diff = a.ticks - b.ticks || a.coins - b.coins;
+  const winner = diff === 0 ? -1 : diff > 0 ? 0 : 1;
+  $("title").textContent = winner < 0 ? "平手！" : labels[winner] + " 獲勝！";
+  const panel = $("podium");
+  panel.replaceChildren();
+  panel.hidden = false;
+  results.forEach(({ticks, coins, bonus = 0}, i) => {
+    const card = document.createElement("div");
+    if (winner === i) card.className = "winner";
+    for (const value of [labels[i], (ticks / 10).toFixed(1) + " 秒", coins + " 枚金幣",
+      ticks + (coins + bonus) * 10 + " 分" + (bonus ? "（含加倍）" : "")]) {
+      const line = document.createElement("div");
+      line.textContent = value;
+      card.append(line);
+    }
+    panel.append(card);
+  });
+  $("result").textContent = a.ticks !== b.ticks
+    ? "存活時間相差 " + (Math.abs(a.ticks - b.ticks) / 10).toFixed(1) + " 秒"
+    : diff ? "同時出局，金幣多 " + Math.abs(diff) + " 枚" : "存活時間與金幣數相同";
+}
 function end() {
   if (online) return;
   state = "over";
@@ -683,20 +858,17 @@ function end() {
   try {
     localStorage.dinoPixel = high;
   } catch {}
-  $("title").textContent =
-    mode === 1
-      ? "遊戲結束"
-      : scores[0] === scores[1]
-        ? "平手"
-        : (scores[0] > scores[1] ? "P1" : "P2") + " 獲勝";
-  $("result").textContent = scores
-    .map((s, i) => "P" + (i + 1) + "　" + s + " 分")
-    .join("　／　");
+  if (mode === 2) {
+    podium(players.map(p => ({ticks: Math.floor(p.time * 10), coins: p.coins, bonus: p.bonus})), ["P1", "P2"]);
+  } else {
+    $("title").textContent = "遊戲結束";
+    $("result").textContent = scores[0] + " 分　·　" + players[0].coins + " 枚金幣";
+  }
   $("resume").textContent = "再玩一次";
 }
 // 難度設定：from 是開始秒數，gap 是障礙生成間隔（秒），fly 是翼龍機率。
 const LEVELS = [
-  { from: 0, name: "簡單", gap: [1.85, 2.15], fly: 0, color: "#81efac" },
+  { from: 0, name: "簡單", gap: [1.85, 2.15], fly: 0.16, color: "#81efac" },
   { from: 15, name: "普通", gap: [1.65, 1.95], fly: 0.2, color: "#ffe268" },
   { from: 30, name: "困難", gap: [1.45, 1.7], fly: 0.28, color: "#ffae59" },
   { from: 60, name: "極難", gap: [1.28, 1.48], fly: 0.36, color: "#ff8888" },
@@ -706,12 +878,12 @@ const levelAt = (seconds) =>
   LEVELS.reduce((n, l, i) => (seconds >= l.from ? i : n), 0);
 const speedAt = (seconds) => 430 + (715 - 430) * Math.min(1, seconds / 90);
 let previousType = -1;
-function drawLevel() {
+function drawLevel(p) {
   const n = levelAt(t),
     level = LEVELS[n];
   box(790, 16, 298, 51, ink, 0, level.color);
   text("LV." + (n + 1), 810, 51, 26, level.color);
-  text((speedAt(t) / 430).toFixed(2) + "x", 983, 51, 26, cream);
+  text((speedAt(t) * (active(p, "ice") ? 0.65 : 1) / 430).toFixed(2) + "x", 983, 51, 26, cream);
   c.font = "bold 20px system-ui";
   c.fillStyle = level.color;
   c.fillText(level.name, 901, 49);
@@ -725,21 +897,25 @@ function step(dt) {
     k = mode === 1 ? 1 : 0.64;
   t += dt;
   d += v * dt;
-  spawn -= dt;
+  // Schedule by elapsed game time so both lanes see the first flyer at 5s.
   if (select[2].selectedIndex === 4) theme = Math.floor(t / 35) % 4;
-  if (spawn <= 0) {
+  if (t + 1e-9 >= spawn) {
     const level = LEVELS[levelAt(t)];
     const ground = [0, 1, 3, 4, 5];
     // 高難度避免連續兩隻翼龍，讓跳躍與蹲下交替出現。
     const type =
-      previousType < 0
+      obstacleIndex < 2
         ? 0
+        : obstacleIndex === 2 ? 2
         : previousType !== 2 && rand() < level.fly
           ? 2
           : ground[Math.floor(rand() * ground.length)];
     previousType = type;
     items.push({
-      x: 1300,
+      x: 1170,
+      power: obstacleIndex === 0 ? "shield" : obstacleIndex % 2 === 0 ? nextPower() : null,
+      got: [],
+      blocked: [],
       type,
       coins: [-1, 0, 1].map((j) => ({
         dx: j * 79,
@@ -748,37 +924,62 @@ function step(dt) {
       })),
     });
     const [min, max] = level.gap;
-    spawn = min + rand() * (max - min);
+    obstacleIndex++;
+    spawn += obstacleIndex <= 2 ? 2.5 : min + rand() * (max - min);
   }
   for (const item of items) item.x -= v * dt;
-  items = items.filter((item) => item.x > -150);
+  const maxDelay = Math.max(0, ...players.map(p => p.alive ? p.delay : 0));
+  items = items.filter((item) => item.x + maxDelay > -150);
   players.forEach((p, j) => {
     if (!p.alive) return;
     p.time += dt;
+    if (active(p, "ice")) p.delay += v * dt * 0.35;
+    const airborne = p.y > 0;
     p.v -= 2000 * dt;
     p.y = Math.max(0, p.y + p.v * dt);
-    if (!p.y) p.v = 0;
+    if (!p.y) {
+      p.v = 0;
+      if (airborne) burst(p, "land");
+      tryJump(p);
+    }
     for (const item of items) {
-      const dx = item.x - 240;
+      const dx = item.x + p.delay - 240;
+      if (item.power && !item.got[j] && Math.abs(dx - 390) < 55 && p.y < 128) {
+        item.got[j] = true;
+        if (!p.remote) collect(p, j, item.power);
+      }
       for (const q of item.coins) {
         if (
           !q.taken[j] &&
-          Math.abs(dx + q.dx) < 54 * k + 12 &&
-          q.height >= p.y - 20 &&
-          q.height <= p.y + (p.crouch() ? 74 : 157)
+          ((active(p, "magnet") && Math.abs(dx + q.dx) < 260) ||
+            (Math.abs(dx + q.dx) < 54 * k + 12 &&
+             q.height >= p.y - 20 &&
+             q.height <= p.y + (p.crouch() ? 74 : 157)))
         ) {
           q.taken[j] = true;
-          p.coins++;
+          const doubled = active(p, "double");
+          if (!p.remote) {
+            p.coins++;
+            if (doubled) p.bonus++;
+          }
+          burst(p, doubled ? "double" : "coin", q.height);
         }
       }
       if (
-        !p.remote &&
+        !p.remote && !item.blocked[j] &&
         Math.abs(dx) < k * 75 &&
         (item.type === 2
           ? !p.crouch() && p.y < 126
           : p.y < [82, 54, 0, 46, 61, 61][item.type])
       ) {
+        if (p.shield || active(p, "star")) {
+          item.blocked[j] = true;
+          if (!active(p, "star")) p.shield = false;
+          burst(p, "land");
+          continue;
+        }
         p.alive = false;
+        burst(p, "hit");
         break;
       }
     }
@@ -808,7 +1009,25 @@ function leave() {
   rand = Math.random;
   if (old && old.socket.readyState <= 1) old.socket.close();
 }
+function prepareRace() {
+  $("roomTitle").textContent = "雙人競賽";
+  roomCode.hidden = true;
+  roomSay("雙方準備後開始倒數");
+  $("readyPanel").hidden = false;
+  $("ready").disabled = false;
+  $("selfState").textContent = "你 · 未準備";
+  $("peerState").textContent = "對手 · 未準備";
+  $("selfState").className = $("peerState").className = "";
+}
+$("ready").onclick = () => {
+  $("ready").disabled = true;
+  $("selfState").textContent = "你 ✓ 已準備";
+  $("selfState").className = "confirmed";
+  roomSay("等待對手準備…");
+  send({ type: "ready" });
+};
 function openRoom(title, joining) {
+  $("readyPanel").hidden = true;
   leave();
   $("roomTitle").textContent = title;
   roomCode.hidden = true;
@@ -848,6 +1067,12 @@ function connect(first) {
       roomCode.hidden = false;
       $("joinForm").hidden = true;
       roomSay(msg.seat === 0 ? "把邀請碼告訴朋友，等待對手加入…" : "已加入，準備開始…");
+      if (msg.seat === 1) prepareRace();
+    } else if (msg.type === "peer_joined") {
+      prepareRace();
+    } else if (msg.type === "peer_ready") {
+      $("peerState").textContent = "對手 ✓ 已準備";
+      $("peerState").className = "confirmed";
     } else if (msg.type === "error") {
       roomSay(msg.message, true);
       codeInput.select();
@@ -864,6 +1089,9 @@ function connect(first) {
       if (players[1]) players[1].i = me.peerDino;
     } else if (msg.type === "input") {
       const p = players[1];
+      if (msg.action === "fog" && state === "play" && players[0].alive) {
+        players[0].until.fog = t + powers.fog[2];
+      }
       if (!p || !p.alive) return;
       if (msg.action === "jump" && !p.y) p.v = 890;
       if (msg.action === "duck") p.motion = true;
@@ -871,6 +1099,15 @@ function connect(first) {
     } else if (msg.type === "snap") {
       const p = players[1];
       if (!p) return;
+      if (Number.isInteger(msg.bonus)) p.bonus = msg.bonus;
+      if (Number.isFinite(msg.delay) && msg.delay >= 0 && msg.delay <= d) p.delay = msg.delay;
+      if (msg.buff) {
+        p.shield = msg.buff.shield === true;
+        for (const key of ["ice", "star", "fog", "double", "magnet"]) {
+          const left = msg.buff[key];
+          p.until[key] = Number.isFinite(left) ? t + Math.min(left, powers[key][2]) : 0;
+        }
+      }
       if (typeof msg.coins === "number") p.coins = msg.coins;
       if (typeof msg.time === "number") p.time = msg.time;
       if (typeof msg.duck === "boolean") p.motion = msg.duck;
@@ -879,7 +1116,10 @@ function connect(first) {
         p.y = msg.y;
         p.v = msg.v || 0;
       }
-      if (msg.alive === false) p.alive = false;
+      if (msg.alive === false && p.alive) {
+        p.alive = false;
+        burst(p, "hit");
+      }
     } else if (msg.type === "over") {
       const [mine, theirs] = msg.scores;
       high = Math.max(high, mine);
@@ -890,6 +1130,7 @@ function connect(first) {
       $("dialog").hidden = false;
       $("title").textContent = mine === theirs ? "平手" : mine > theirs ? "你贏了！" : "對手獲勝";
       $("result").textContent = "你　" + mine + " 分　／　對手　" + theirs + " 分";
+      if (msg.results) podium(msg.results, ["你", "對手"]);
       $("resume").textContent = "再玩一次";
       $("resume").disabled = false;
     } else if (msg.type === "rematch_wait") {
@@ -900,6 +1141,7 @@ function connect(first) {
   };
 }
 function gone(reason) {
+  $("podium").hidden = true;
   leave();
   mode = 1;
   state = "over";
@@ -908,6 +1150,8 @@ function gone(reason) {
   $("dialog").hidden = false;
   $("title").textContent = reason;
   $("result").textContent = "回選單後可以重新建立或加入房間";
+  $("controls").textContent = controls;
+  $("rules").textContent = rules;
   $("resume").textContent = "單人遊戲";
   $("resume").disabled = false;
 }
@@ -927,12 +1171,17 @@ function report() {
   }
   if (!p.alive && !online.dead) {
     online.dead = true;
-    send({ type: "dead", score: score(p), coins: p.coins, time: p.time });
+    send({ type: "dead", score: score(p), coins: p.coins, bonus: p.bonus, time: p.time });
     return;
   }
   if (p.alive && t - (online.snapAt ?? -1) >= 0.1) {
     online.snapAt = t;
-    send({ type: "snap", y: p.y, v: p.v, duck, alive: true, coins: p.coins, time: p.time });
+    const buff = {shield: p.shield};
+    for (const key of Object.keys(p.until)) {
+      if (active(p, key)) buff[key] = p.until[key] - t;
+    }
+    send({ type: "snap", y: p.y, v: p.v, duck, alive: true, coins: p.coins,
+      bonus: p.bonus, time: p.time, delay: p.delay, buff });
   }
 }
 function countdown(now) {
@@ -978,7 +1227,7 @@ let last = performance.now();
 function frame(now) {
   let dt = Math.min(0.1, (now - last) / 1000);
   last = now;
-  if (state === "menu" || state === "play") clock += dt;
+  if (state !== "pause") clock += dt;
   if (state === "menu") d += dt * 36;
   leaveStep(dt);
   while (state === "play" && dt > 0) {
