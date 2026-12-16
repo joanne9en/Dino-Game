@@ -105,7 +105,7 @@
     <div class="feed">
       <video muted playsinline></video><canvas id="bones"></canvas>
     </div>
-    <p id="status">請讓頭部、肩膀、手肘與手腕入鏡，再按開始校準。</p>
+    <p id="status" role="status" aria-live="polite">請讓頭部、肩膀、手肘與手腕入鏡，再按開始校準。</p>
     <select id="device" aria-label="攝影機">
       <option value="">預設攝影機</option>
     </select>
@@ -114,7 +114,7 @@
       >靈敏度
       <select id="sensitivity" autocomplete="off">
         <option value="low">低（不易誤判）</option>
-        <option value="medium" selected>中</option>
+        <option value="medium" selected>中（預設）</option>
         <option value="high">高（輕輕出拳也算）</option>
       </select></label
     >

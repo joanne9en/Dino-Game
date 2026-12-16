@@ -3,10 +3,12 @@ import assert from "node:assert/strict";
 import { PoseTracker } from "../frontend/js/pose_tracker.js";
 import { LocalMatch, IMPACT } from "../frontend/boxing/match.js";
 
-function fixture(config = {}, leftDir = 1) {
+const normalArm = { restAngle: 90, maxAngle: 150, restDepth: 0.15, maxDepth: 0.41 };
+function fixture(config = {}, leftDir = 1, arm = normalArm) {
   const events = [];
   const tracker = new PoseTracker({ config, onAction: e => events.push(e.action) });
   tracker.baseline = { shoulderWidth: 0.2, shoulderY: 0.5, midX: 0.5, leftDir };
+  if (config.boxing) tracker.baseline.arms = { L: arm, R: arm };
   function frame(time, {
     rise = 0, hand = 15, angle = 90, depth = 0.1, raised = false,
     shift = 0, x = 0, y = 0, otherX = 0, otherY = 0, visibility = 1,
@@ -33,6 +35,11 @@ function fixture(config = {}, leftDir = 1) {
     const world = lm.map(() => ({ x: 0, y: 0, z: 0 }));
     world[hand - 2].x = 0.25;
     world[hand] = { x: 0.25 - depth / Math.tan(angle * Math.PI / 180), y: 0, z: -depth };
+    if (config.boxing) {
+      world[29 - hand].x = 0.25;
+      world[31 - hand].x = 0.25;
+      otherDepth ||= 0.1;
+    }
     world[31 - hand].z = -otherDepth;
     tracker.detectActions(lm, world, time);
   }
@@ -302,6 +309,7 @@ test("a crown guard needs both arms raised and hands near the head", () => {
 test("a crown guard can follow a straight without canceling its impact", () => {
   const { frame, events, states } = fixture(boxing);
   frame(10, chin);
+  frame(45, { ...chin, angle: 145, depth: 0.39 });
   frame(70, { ...chin, angle: 145, depth: 0.39 });
   frame(120, crown);
   assert.equal(states.GUARD, false);
@@ -369,6 +377,7 @@ test("boxing rejects chin rest, one low hand, crossed or extended arms and lost 
 test("boxing releases a cheek guard for a straight and restores it after impact", () => {
   const { frame, states, events } = fixture(boxing);
   frame(10, cheekGuard);
+  frame(55, { ...cheekGuard, angle: 146, depth: 0.39 });
   frame(80, { ...cheekGuard, angle: 146, depth: 0.39 });
   assert.equal(states.GUARD, false);
   frame(160, cheekGuard);
@@ -379,8 +388,9 @@ test("boxing releases a cheek guard for a straight and restores it after impact"
 });
 
 test("a short jab aimed at nose height still registers beside a raised hand", () => {
-  const { frame, events } = fixture(boxing);
+  const { frame, events } = fixture(boxing, 1, { ...normalArm, maxDepth: .35 });
   frame(10, { ...cheekGuard, y: -0.26, angle: 88, depth: 0.12 });
+  frame(65, { ...cheekGuard, angle: 112, depth: 0.26 });
   frame(90, { ...cheekGuard, angle: 112, depth: 0.26 });
   assert.deepEqual(events, ["PUNCH_L"]);
 });
@@ -409,6 +419,7 @@ for (const dir of [1, -1]) {
 test("boxing accepts a clear guard on the first frame after the impact window", () => {
   const { frame, states, count } = fixture(boxing);
   frame(10, { x: 0.6, otherX: 0.6 });
+  frame(55, { angle: 140, depth: 0.4 });
   frame(80, { angle: 140, depth: 0.4 });
   assert.equal(count("PUNCH_L"), 1);
   frame(145, forehead);
@@ -429,12 +440,15 @@ test("boxing still filters a single borderline guard frame", () => {
 
 for (const [hand, action] of [[15, "PUNCH_L"], [16, "PUNCH_R"]]) {
   test(action + " rearms at 120 ms after a brief return beside the chin", () => {
-    const { frame, events } = fixture(boxing);
+    const { frame, events } = fixture(boxing, 1,
+      { restAngle: 116, maxAngle: 156, restDepth: .24, maxDepth: .36 });
     const rest = { ...chin, hand, angle: 116, depth: 0.24 };
     const jab = { ...chin, hand, angle: 140, depth: 0.30 };
     frame(10, rest);
+    frame(45, jab);
     frame(70, jab);
     frame(130, rest);
+    frame(165, jab);
     frame(190, jab);
     frame(330, jab);
     frame(650, jab);
@@ -442,13 +456,15 @@ for (const [hand, action] of [[15, "PUNCH_L"], [16, "PUNCH_R"]]) {
   });
 
   test(action + " short jabs rearm after one clear return in boxing", () => {
-    const { frame, count } = fixture({ boxing: true, quickGuard: true });
+    const { frame, count } = fixture({ boxing: true, quickGuard: true }, 1, { ...normalArm, maxDepth: .33 });
     const rest = { hand, angle: 92, depth: 0.16 };
     const jab = { hand, angle: 109, depth: 0.25 };
     frame(10, rest);
+    frame(55, jab);
     frame(80, jab);
     assert.equal(count(action), 1);
     frame(190, rest);
+    frame(275, jab);
     frame(300, jab);
     frame(550, jab);
     assert.equal(count(action), 2);
@@ -457,7 +473,7 @@ for (const [hand, action] of [[15, "PUNCH_L"], [16, "PUNCH_R"]]) {
 
 for (const dir of [1, -1]) {
   test("a deliberate left straight survives brief wrist occlusion, orientation " + dir, () => {
-    const { frame, events } = fixture(boxing, dir);
+    const { frame, events } = fixture(boxing, dir, { ...normalArm, maxDepth: .36 });
     for (let i = 0; i <= 8; i++) {
       frame(10 + i * 55, { ...chin, hand: 15, angle: 94 + 3 * i,
         depth: 0.15 + 0.014 * i, visibility: i === 6 ? 0.3 : 1 });
@@ -471,6 +487,7 @@ test("boxing tracks alternating hands independently at 80 ms intervals", () => {
   const { frame, events } = fixture(boxing);
   frame(10, chin);
   for (const [time, hand] of [[90, 15], [170, 16], [250, 15], [330, 16]]) {
+    frame(time - 25, { ...chin, hand, angle: 138, depth: 0.35 });
     frame(time, { ...chin, hand, angle: 138, depth: 0.35 });
   }
   assert.deepEqual(events, ["PUNCH_L", "PUNCH_R", "PUNCH_L", "PUNCH_R"]);
@@ -481,6 +498,7 @@ test("boxing accepts a straight in a low stance, without counting the dip", () =
   for (const time of [10, 50, 90, 130]) frame(time, { rise: -0.55 });
   assert.equal(states.DUCK, true);
   assert.equal(count("PUNCH_L"), 0);
+  frame(175, { rise: -0.55, angle: 142, depth: 0.4 });
   frame(200, { rise: -0.55, angle: 142, depth: 0.4 });
   assert.equal(count("PUNCH_L"), 1);
 });
@@ -496,11 +514,12 @@ test("slow wrist drift and a stationary bent arm are not boxing jabs", () => {
 // Sensitivity levels from the boxing setup dialog.
 import { SENSITIVITY } from "../frontend/js/pose_tracker.js";
 
-test("medium and high sensitivity catch a lighter straight that the tuned default misses", () => {
-  for (const [level, expected] of [[undefined, 0], [SENSITIVITY.low, 0], [SENSITIVITY.medium, 1], [SENSITIVITY.high, 1]]) {
+test("medium by default and high catch a lighter straight that low misses", () => {
+  for (const [level, expected] of [[undefined, 1], [SENSITIVITY.low, 0], [SENSITIVITY.medium, 1], [SENSITIVITY.high, 1]]) {
     const { frame, count } = fixture({ ...boxing, sensitivity: level });
     frame(10, { ...chin, angle: 95, depth: 0.15 });
-    frame(80, { ...chin, angle: 108, depth: 0.21 });
+    frame(55, { ...chin, angle: 108, depth: 0.29 });
+    frame(80, { ...chin, angle: 108, depth: 0.29 });
     assert.equal(count("PUNCH_L"), expected, "sensitivity " + level);
   }
 });
@@ -544,6 +563,7 @@ test("the boxing guard holdoff keeps a returning high guard from canceling the p
   const match = new LocalMatch(() => {});
   const [, cpu] = match.state.players;
   frame(10, cheekGuard);
+  frame(55, { ...cheekGuard, angle: 146, depth: 0.39 });
   frame(80, { ...cheekGuard, angle: 146, depth: 0.39 });
   // The referee (local game loop or the Pi) receives the punch about 90 ms
   // later, so its impact is due around t = 330 ms on the tracker's clock.
@@ -588,6 +608,7 @@ test("a jab right after lifting into guard is accepted once both hands settle", 
   for (const [time, pose] of lift) frame(time, pose);
   const set = { ...chin, angle: 95, depth: 0.15 };
   for (let t = 260; t <= 500; t += 40) frame(t, set);
+  frame(535, { ...chin, angle: 140, depth: 0.36 });
   frame(560, { ...chin, angle: 140, depth: 0.36 });
   assert.equal(count("PUNCH_L"), 1);
 });
@@ -598,4 +619,14 @@ test("pushing both hands forward together is not a punch", () => {
   frame(60, { ...chin, angle: 120, depth: 0.26, otherDepth: 0.24 });
   frame(110, { ...chin, angle: 138, depth: 0.36, otherDepth: 0.33 });
   assert.equal(count("PUNCH_L") + count("PUNCH_R"), 0);
+});
+
+test("dino crouch enters and releases independently of boxing calibration", () => {
+  const { frame, states, count } = fixture();
+  frame(10);
+  for (const time of [50, 90, 130]) frame(time, { rise: -0.55 });
+  assert.equal(states.DUCK, true);
+  for (const time of [170, 210, 250]) frame(time);
+  assert.equal(states.DUCK, false);
+  assert.equal(count("DUCK"), 1);
 });

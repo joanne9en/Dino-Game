@@ -1,3 +1,4 @@
+import { BOXING } from "../js/boxing_motion.js";
 import { PoseTracker, SENSITIVITY } from "../js/pose_tracker.js";
 import { IMPACT } from "./match.js";
 
@@ -38,7 +39,7 @@ export function camera(action, guard, enabled) {
     tracker,
     active = false,
     generation = 0,
-    timeout;
+    timeout, stage;
   function check(key) {
     tests.add(key);
     $("checks").textContent = ["PUNCH_L", "PUNCH_R", "GUARD"]
@@ -69,6 +70,7 @@ export function camera(action, guard, enabled) {
     const token = generation;
     tests.clear();
     $("checks").textContent = "○ 左拳　○ 右拳　○ 格擋";
+    $("calibrate").textContent = "開始校準";
     status("請允許使用攝影機");
     try {
       const id = $("device").value;
@@ -110,13 +112,22 @@ export function camera(action, guard, enabled) {
           if (token === generation) status(message);
         },
         onCalibrationUpdate(info) {
-          if (info.phase === "counting")
-            return status(info.warning || "保持自然站姿　" + info.remainingSec);
+          if (info.phase === "counting") {
+            if (stage !== info.stage) {
+              stage = info.stage;
+              clearTimeout(timeout);
+              timeout = setTimeout(() => {
+                model.calibrating = false;
+                status(BOXING.stages[stage].prompt + "。有效姿勢不足，請重新校準。");
+              }, BOXING.stageTimeoutMs);
+            }
+            return status(info.message);
+          }
           clearTimeout(timeout);
           $("calibrate").disabled = false;
           status(
             info.phase === "done"
-              ? "試試左右出拳，再把雙手放在頭頂，手肘向兩側張開。骨架變黃代表格擋成功。"
+              ? "校準完成！先收拳至下巴，再試左右拳。雙拳護額或雙手放頭頂、手肘外張，骨架變黃代表格擋成功。"
               : info.message,
           );
         },
@@ -161,14 +172,9 @@ export function camera(action, guard, enabled) {
     tests.clear();
     $("checks").textContent = "○ 左拳　○ 右拳　○ 格擋";
     $("ready").disabled = true;
-    $("calibrate").disabled = true;
-    tracker.baseline = null;
-    tracker.startCalibration(3000);
-    timeout = setTimeout(() => {
-      tracker.calibrating = false;
-      $("calibrate").disabled = false;
-      status("未取得足夠姿勢資料，請重新校準。");
-    }, 8000);
+    $("calibrate").textContent = "重新校準";
+    stage = null;
+    tracker.startCalibration();
   };
   $("ready").onclick = () => {
     // The calibration preview is hidden during play.

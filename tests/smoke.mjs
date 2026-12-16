@@ -24,7 +24,7 @@ test("lobby opens each page and each page links back", async () => {
 test("game assets load from their public paths", async () => {
   const paths = [
     "/arcade/lobby.css", "/arcade/boxing.webp", "/arcade/dino.webp",
-    "/boxing/main.js", "/boxing/ring.png", "/boxing/camera.js", "/boxing/online.js",
+    "/js/boxing_motion.js", "/boxing/main.js", "/boxing/ring.png", "/boxing/camera.js", "/boxing/online.js",
     "/js/dino/style.css", "/js/dino/pixel.ttf", "/js/dino/js/game.js",
     "/js/dino/js/motion.js", "/js/pose_tracker.js",
   ];
@@ -113,6 +113,24 @@ test("two players meet with a four-digit code and the server referees boxing", a
     assert.equal((await host.next("face_texture")).png, "data:image/png;base64,AAAA");
     const state = await host.next("state"); // first tick after the countdown
     assert.ok(state.state.remaining <= 60);
+    host.send({ type: "action", action: "PUNCH_L" });
+    assert.deepEqual(await guest.next("hit"), { type: "hit", attacker: 1, blocked: false });
+    host.send({ type: "action", action: "GUARD" });
+    // Wait for the server to apply the guard before the other player punches.
+    async function waitForState(client, matches) {
+      for (let i = 0; i < 100; i++) {
+        const { state } = await client.next("state");
+        if (matches(state.players)) return state.players;
+      }
+      assert.fail("Expected boxing state not received");
+    }
+    const players = await waitForState(guest, p => p[1].guard);
+    assert.equal(players[0].hp, 90);
+    guest.send({ type: "action", action: "PUNCH_R" });
+    assert.deepEqual(await host.next("hit"), { type: "hit", attacker: 0, blocked: false });
+    assert.deepEqual(await host.next("hit"), { type: "hit", attacker: 1, blocked: true });
+    const afterBlock = await waitForState(host, p => p[0].blocks === 1);
+    assert.equal(afterBlock[0].hp, 97);
   } finally {
     host.ws.close();
     guest.ws.close();
