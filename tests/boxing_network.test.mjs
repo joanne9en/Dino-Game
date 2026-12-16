@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { RemoteMatch } from "../frontend/boxing/network.js";
 
-test("online inputs cancel opposite punches in one frame and share a 700 ms cooldown", t => {
+test("online inputs cancel opposite punches in one frame and share a 500 ms cooldown", t => {
   let now = 0;
   t.mock.method(performance, "now", () => now);
   const frames = [], sent = [];
@@ -20,11 +20,11 @@ test("online inputs cancel opposite punches in one frame and share a 700 ms cool
   assert.deepEqual(sent, []);
   punch("R");
   frames.shift()();
-  now = 699;
+  now = 499;
   assert.equal(punch("L"), false);
   assert.equal(punch("R"), false);
   assert.equal(frames.length, 0);
-  now = 700;
+  now = 500;
   punch("L");
   frames.shift()();
   now = 2000;
