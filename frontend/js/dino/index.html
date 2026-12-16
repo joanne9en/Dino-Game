@@ -52,19 +52,36 @@
               aria-label="邀請碼"
             /><button>加入</button>
           </form>
+          <div id="readyPanel" hidden>
+            <div class="raceRule">存活久的獲勝 · 同時出局比金幣</div>
+            <div class="seats"><span id="selfState"></span><span id="peerState"></span></div>
+            <button id="ready">我準備好了</button>
+          </div>
           <button id="roomCancel">取消</button>
         </div>
         <button id="pause" hidden aria-label="暫停">Ⅱ</button>
         <div id="dialog" hidden>
           <h2 id="title"></h2>
-          <p id="result"></p>
+          <div id="podium" hidden></div>
+          <p id="result" aria-live="polite"></p>
           <button id="resume">繼續</button><button id="home">回選單</button>
         </div>
       </section>
       <footer>
-        <span>P1　↑ 跳躍　↓ 蹲下　　P2　W 跳躍　S 蹲下</span
-        ><span>金幣 +10　 ·　Esc 暫停</span>
+        <span id="controls">P1　↑ 跳躍　↓ 蹲下　　P2　W 跳躍　S 蹲下</span
+        ><span id="rules">金幣 +10　 ·　Esc 暫停</span>
       </footer>
+      <details id="guide">
+        <summary>道具圖鑑　·　碰到自動使用，開跑 5 秒後注意翼龍</summary>
+        <div>
+          <span>🛡️ 護盾　抵擋一次碰撞</span>
+          <span>🧲 磁鐵　自動吸金幣 5 秒</span>
+          <span>⭐ 無敵星　無視障礙 3 秒</span>
+          <span>❄️ 冰凍　自己減速 35% 持續 3 秒</span>
+          <span>🌫️ 迷霧　對手視野起霧 2 秒（限雙人）</span>
+          <span>💰 雙倍金幣　每枚 20 分，持續 5 秒</span>
+        </div>
+      </details>
       <aside id="monitor" hidden>
         <div>
           <video muted playsinline></video
