@@ -59,6 +59,7 @@ let mode = 1,
   t = 0,
   d = 0,
   clock = 0,
+  leaving = null,
   players = [],
   items = [],
   spawn = 0,
@@ -476,13 +477,15 @@ function lane(index) {
   c.clip();
   landscape(h, y);
   if (menu) {
-    oval(798, y, 180, 16, "#60263a44");
+    const hop = menuHop();
+    oval(798, y, 180 * (1 - hop / 400), 16, "#60263a44");
     runner(
       focus === 0 ? select[0].selectedIndex : select[1].selectedIndex,
       798,
-      y,
+      y - hop,
       1.95,
       clock * 4,
+      hop > 0,
     );
     at(1095, y, 1.2, () => hazard(0));
     box(639, 38, 320, 53, ink, 27, cream);
@@ -596,8 +599,47 @@ function pause() {
   $("result").textContent = "跳過地面障礙，蹲下閃避翼龍";
   $("resume").textContent = "繼續";
 }
-$("solo").onclick = () => start(1);
-$("duo").onclick = () => start(2);
+// Leaving the menu: the big dino jumps, then the start banner shows.
+const HOP_START = 0.1;
+const HOP_TIME = 0.7;
+const HOP_HEIGHT = 115;
+const BANNER_AT = 0.85;
+const LEAVE_END = 1.95;
+function leaveMenu(n) {
+  if (state !== "menu" || leaving) return;
+  leaving = { n, t: 0 };
+  $("menu").classList.add("leaving");
+}
+function menuHop() {
+  if (!leaving) return 0;
+  const p = (leaving.t - HOP_START) / HOP_TIME;
+  return p > 0 && p < 1 ? 4 * HOP_HEIGHT * p * (1 - p) : 0;
+}
+function leaveStep(dt) {
+  if (!leaving) return;
+  leaving.t += dt;
+  if (leaving.t < LEAVE_END) return;
+  const { n } = leaving;
+  leaving = null;
+  $("menu").classList.remove("leaving");
+  start(n);
+}
+function leaveBanner() {
+  if (!leaving || leaving.t < BANNER_AT) return;
+  const grow = Math.min(1, (leaving.t - BANNER_AT) / 0.25);
+  const scale = 1 + (1 - grow) * 1.4;
+  c.save();
+  c.globalAlpha = grow;
+  // Over the dino, to the right of the menu panel.
+  c.translate(830, 330);
+  c.scale(scale, scale);
+  box(-250, -75, 500, 150, ink, 0, gold, 5);
+  c.textAlign = "center";
+  text("遊戲開始！", 0, 30, 150, gold);
+  c.restore();
+}
+$("solo").onclick = () => leaveMenu(1);
+$("duo").onclick = () => leaveMenu(2);
 $("pause").onclick = pause;
 $("resume").onclick = () => {
   if (online) return rematch();
@@ -938,12 +980,14 @@ function frame(now) {
   last = now;
   if (state === "menu" || state === "play") clock += dt;
   if (state === "menu") d += dt * 36;
+  leaveStep(dt);
   while (state === "play" && dt > 0) {
     step(Math.min(dt, 0.01));
     dt -= 0.01;
   }
   for (let j = 0; j < mode; j++) lane(j);
   if (state === "count") countdown(now);
+  leaveBanner();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

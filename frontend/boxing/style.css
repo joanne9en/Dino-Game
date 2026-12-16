@@ -377,3 +377,35 @@ video {
 .level select {
   width: auto;
 }
+
+/* The home menu stays visible but inert while the opening plays. */
+#home.leaving {
+  pointer-events: none;
+}
+/* Center the opening banner over the opponent, clear of the menu. */
+#cue.side {
+  left: 38%;
+  width: 62%;
+}
+
+#cue.banner {
+  font-style: normal;
+  font-size: 7.5cqw;
+  letter-spacing: 0.4cqw;
+  animation: banner 0.45s cubic-bezier(0.2, 1.6, 0.5, 1) both;
+}
+@keyframes banner {
+  from {
+    transform: scale(2.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  #cue.banner {
+    animation: none;
+  }
+}

@@ -20,6 +20,7 @@ let audio,
   countdown = 0,
   elapsed = 0,
   fall = 0,
+  intro = 0,
   messageTime = 0;
 let connection = null;
 const remote = () => match instanceof RemoteMatch;
@@ -40,9 +41,58 @@ function beep(frequency, duration = 0.09) {
   tone.stop(audio.currentTime + duration);
 }
 
-function cue(text, seconds) {
-  $("cue").textContent = text;
+function cue(text, seconds, banner = false) {
+  const element = $("cue");
+  element.textContent = text;
+  // Restart the pop-in animation for each banner.
+  element.classList.remove("banner");
+  if (banner) {
+    void element.offsetWidth;
+    element.classList.add("banner");
+  }
   messageTime = seconds;
+}
+
+// Leaving the home screen for a CPU round: the opponent on the home screen
+// throws one punch, then the start banner shows before the round.
+const INTRO_SWINGS = [[0.4, "PUNCH_L"]];
+const INTRO_WINDUP = 0.3;
+const INTRO_BANNER = 0.95;
+const INTRO_END = 2.05;
+
+function leaveHome() {
+  if (phase !== "home") return;
+  audio ??= new AudioContext();
+  audio.resume();
+  phase = "leaving";
+  intro = 0;
+  $("home").classList.add("leaving");
+  $("cue").classList.add("side");
+}
+
+function playIntro(dt) {
+  const before = intro;
+  intro += dt;
+  const cpu = match.state.players[1];
+  advancePunch(cpu, dt);
+  for (const [time, action] of INTRO_SWINGS) {
+    const windup = time - INTRO_WINDUP;
+    if (intro >= windup && intro < time) cpu.windup = Math.min(0.5, time - intro);
+    if (before < time && intro >= time) {
+      cpu.windup = 0;
+      cpu.punch = { action, elapsed: 0 };
+      beep(150, 0.12);
+    }
+  }
+  if (before < INTRO_BANNER && intro >= INTRO_BANNER) {
+    cue("對戰開始！", INTRO_END - INTRO_BANNER, true);
+    beep(760, 0.4);
+  }
+  if (intro >= INTRO_END) {
+    $("home").classList.remove("leaving");
+    $("cue").classList.remove("banner", "side");
+    startMatch();
+  }
 }
 
 function showRival(character) {
@@ -188,6 +238,7 @@ export function startMatch(link) {
   // An online round keeps running on the server, so it cannot be paused.
   $("pause").hidden = remote();
   $("pause").textContent = "暫停";
+  $("cue").classList.remove("banner", "side");
   $("again").textContent = "再戰一場";
   $("again").disabled = false;
   phase = "countdown";
@@ -209,7 +260,7 @@ function pause() {
   cue("", 0);
 }
 
-$("start").onclick = () => startMatch();
+$("start").onclick = leaveHome;
 online((link) => startMatch(link));
 $("pause").onclick = pause;
 $("again").onclick = () => {
@@ -295,7 +346,9 @@ function advance(dt) {
   if (phase === "paused" || phase === "result") return;
   elapsed += dt;
   if (messageTime > 0 && (messageTime -= dt) <= 0) $("cue").textContent = "";
-  if (phase === "countdown") {
+  if (phase === "leaving") {
+    playIntro(dt);
+  } else if (phase === "countdown") {
     const before = Math.ceil(countdown);
     countdown -= dt;
     if (countdown <= 0) {
@@ -344,7 +397,8 @@ function render(now) {
     meters[index * 2].value = player.hp;
     meters[index * 2 + 1].value = player.stamina;
   });
-  draw(ctx, state, opponentFace, elapsed, phase === "home", fall, rival);
+  const home = phase === "home" || phase === "leaving";
+  draw(ctx, state, opponentFace, elapsed, home, fall, rival);
   renderId = requestAnimationFrame(render);
 }
 let renderId = requestAnimationFrame(render);

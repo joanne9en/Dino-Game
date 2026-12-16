@@ -324,3 +324,8 @@ button {
     inset 0 3px #e2f2ff,
     0 4px #4a6bb0;
 }
+
+/* The menu stays visible but inert while the opening plays. */
+#menu.leaving {
+  pointer-events: none;
+}
