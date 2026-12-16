@@ -462,7 +462,9 @@ function landscape(h, y, d) {
     tile(x + 1, H + 6, 4, 1, rim);
   }
 }
-const score = (p) => Math.floor(p.time * 10) + (p.coins + p.bonus) * 10;
+const REVIVE_COST = 52;
+const earned = p => p.coins + (p.revived ? REVIVE_COST : 0);
+const score = (p) => Math.floor(p.time * 10) + (earned(p) + p.bonus) * 10;
 const powers = {
   shield: ["護盾", "#73cdff", 0, ["0111110","1111111","1112111","1112111","0112110","0011100","0001000"]],
   magnet: ["磁鐵", "#ff798c", 5, ["2200022","2200022","1100011","1100011","1100011","0111110","0011100"]],
@@ -471,11 +473,54 @@ const powers = {
   fog: ["迷霧", "#d8cafa", 2, ["0001100","0011110","0111111","1111111","0000000","2111120","0011112"]],
   double: ["雙倍", "#ffc056", 5, ["0001110","1001001","0100001","0010010","0100100","1001000","0001111"]],
 };
-let bag = [], obstacleIndex = 0;
+let obstacleIndex = 0;
 function nextPower() {
-  if (!bag.length) bag = Object.keys(powers).filter(key => mode === 2 || key !== "fog");
-  return bag.splice(Math.floor(rand() * bag.length), 1)[0];
+  const keys = Object.keys(powers).filter(key => mode === 2 || key !== "fog");
+  return keys[Math.floor(Math.random() * keys.length)];
 }
+// Pickups are per runner. Never advance the shared obstacle RNG here.
+function updateDrop(p, j, distance) {
+  if (p.drop) {
+    p.drop.x -= distance;
+    if (p.drop.x < 0) p.drop = null;
+  }
+  if (p.remote) return;
+  if (t + 1e-9 >= p.nextDrop) {
+    const x = [1000, 835, 1150, 680].find(pos =>
+      items.every(item => Math.abs(item.x + p.delay - pos) > 155));
+    p.drop = {key: nextPower(), x: x ?? 960};
+    p.nextDrop += 5 + Math.random() * 5;
+  }
+  if (p.alive && p.drop && Math.abs(p.drop.x - 240) < 55 && p.y < 128) {
+    collect(p, j, p.drop.key);
+    p.drop = null;
+  }
+}
+function revive(j) {
+  const p = players[j];
+  if (state !== "play" || !p || p.remote || p.alive || p.revived ||
+      p.coins < REVIVE_COST || !(p.offer > t)) return;
+  p.coins -= REVIVE_COST;
+  p.revived = p.alive = true;
+  p.offer = p.y = p.v = 0;
+  p.motion = p.key = false;
+  p.jumpUntil = -1;
+  p.until.star = t + 2;
+  if (online) online.snapAt = -1;
+}
+function reviveButtons() {
+  for (let j = 0; j < 2; j++) {
+    const p = players[j], button = $("revive" + j);
+    button.hidden = state !== "play" || !p || p.remote || !(p.offer > t);
+    if (!button.hidden) {
+      button.style.top = (100 * (j + 0.5) / mode) + "%";
+      button.textContent = (online ? "" : "P" + (j + 1) + "　") +
+        "花 52 枚金幣復活 [" + (j ? "F" : "R") + "]　" + Math.ceil(p.offer - t) + " 秒";
+    }
+  }
+}
+$("revive0").onclick = () => revive(0);
+$("revive1").onclick = () => revive(1);
 function active(p, key) {
   return p.until[key] > t;
 }
@@ -599,18 +644,18 @@ function lane(index) {
     for (let item of items) {
       const x = item.x + p.delay;
       if (x < -600 || x > 1700) continue;
-      if (item.power && !item.got[index]) {
-        const px = x - 390, py = y - 87 * k + sin(clock * 5) * 4;
-        badge(item.power, px, py, 1);
-        box(px - 32, py - 61, 64, 29, ink);
-        c.fillStyle = powers[item.power][1];
-        c.font = "bold 19px system-ui";
-        c.fillText(powers[item.power][0], px - 19, py - 40);
-      }
       at(x, y, k, () => hazard(item.type));
       item.coins.forEach((q, j) => {
         if (!q.taken[index]) coin(x + q.dx, y - k * q.height);
       });
+    }
+    if (p.drop && p.alive) {
+      const {key, x} = p.drop, py = y - 87 * k + sin(clock * 5) * 4;
+      badge(key, x, py, 1);
+      box(x - 32, py - 61, 64, 29, ink);
+      c.fillStyle = powers[key][1];
+      c.font = "bold 19px system-ui";
+      c.fillText(powers[key][0], x - 19, py - 40);
     }
     if (p.alive) {
       oval(240, y, 76 * k, 9 * k, "#61233e4d");
@@ -635,7 +680,7 @@ function lane(index) {
       box(182, y - 64, 116, 48, ink);
       c.font = "bold 24px system-ui";
       c.fillStyle = "#ffaca0";
-      c.fillText("出局", 216, y - 31);
+      c.fillText(p.offer > t ? "待復活" : "出局", p.offer > t ? 204 : 216, y - 31);
     }
     effects(p, y, k);
     const tag = online ? (index ? "對手" : "你") : "P" + (index + 1);
@@ -645,15 +690,15 @@ function lane(index) {
     c.fillStyle = tagColor;
     c.fillText(tag, 38, 50);
     text(String(score(p)).padStart(5, "0"), 103, 51, 26, tagColor);
-    if (online && !p.alive && index === 0 && players[1]?.alive)
+    if (online && !p.alive && !p.offer && index === 0 && (players[1]?.alive || players[1]?.offer))
       text("等待對手完賽…", 470, y - 120, 34, ink);
     at(229, 42, 0.65, () => coin(0, 0));
     text(p.coins, 251, 50, 22, gold);
     if (mode === 2) {
       const other = players[1 - index];
-      const gap = p.coins - other.coins;
-      const label = !p.alive ? "出局" : !other.alive ? "存活中"
-        : gap === 0 ? "金幣持平" : gap > 0 ? "金幣領先 " + gap : "金幣落後 " + -gap;
+      const gap = earned(p) - earned(other);
+      const label = p.offer ? "等待復活" : !p.alive ? "出局" : !other.alive ? "存活中"
+        : gap === 0 ? "收集數持平" : gap > 0 ? "累計多收集 " + gap : "累計少收集 " + -gap;
       const color = !p.alive ? "#ff958e" : gap > 0 || !other.alive ? "#76f4bc" : cream;
       box(354, 16, 402, 51, ink, 0, color);
       text((Math.floor(p.time * 10) / 10).toFixed(1) + "s", 375, 51, 27, cream);
@@ -686,11 +731,14 @@ function start(n) {
   spawn = t = d = 0;
   previousType = -1;
   obstacleIndex = 0;
-  bag = Object.keys(powers).filter(key => key !== "shield" && (n === 2 || key !== "fog"));
   items = [];
   players = Array.from({ length: n }, (_, j) => ({
     i: online && j ? (online.peerDino ?? 1) : select[j].selectedIndex,
     remote: Boolean(online && j),
+    nextDrop: 5,
+    drop: null,
+    offer: 0,
+    revived: false,
     delay: 0,
     shield: false,
     until: {},
@@ -767,6 +815,7 @@ onkeydown = onkeyup = (e) => {
   if (state === "menu") return;
   const name = e.code,
     down = e.type === "keydown";
+  if (down && !e.repeat && (name === "KeyR" || name === "KeyF")) revive(name === "KeyR" ? 0 : 1);
   if (name === "Escape" && down && !e.repeat) pause();
   if (!["ArrowUp", "ArrowDown", "KeyW", "KeyS"].includes(name)) return;
   e.preventDefault();
@@ -794,7 +843,7 @@ function podium(results, labels) {
   results.forEach(({ticks, coins, bonus = 0}, i) => {
     const card = document.createElement("div");
     if (winner === i) card.className = "winner";
-    for (const value of [labels[i], (ticks / 10).toFixed(1) + " 秒", coins + " 枚金幣",
+    for (const value of [labels[i], (ticks / 10).toFixed(1) + " 秒", "收集 " + coins + " 枚",
       ticks + (coins + bonus) * 10 + " 分" + (bonus ? "（含加倍）" : "")]) {
       const line = document.createElement("div");
       line.textContent = value;
@@ -817,10 +866,10 @@ function end() {
     localStorage.dinoPixel = high;
   } catch {}
   if (mode === 2) {
-    podium(players.map(p => ({ticks: Math.floor(p.time * 10), coins: p.coins, bonus: p.bonus})), ["P1", "P2"]);
+    podium(players.map(p => ({ticks: Math.floor(p.time * 10), coins: earned(p), bonus: p.bonus})), ["P1", "P2"]);
   } else {
     $("title").textContent = "遊戲結束";
-    $("result").textContent = scores[0] + " 分　·　" + players[0].coins + " 枚金幣";
+    $("result").textContent = scores[0] + " 分　·　" + "收集 " + earned(players[0]) + " 枚金幣";
   }
   $("resume").textContent = "再玩一次";
 }
@@ -871,8 +920,6 @@ function step(dt) {
     previousType = type;
     items.push({
       x: 1170,
-      power: obstacleIndex === 0 ? "shield" : obstacleIndex % 2 === 0 ? nextPower() : null,
-      got: [],
       blocked: [],
       type,
       coins: [-1, 0, 1].map((j) => ({
@@ -886,12 +933,16 @@ function step(dt) {
     spawn += obstacleIndex <= 2 ? 2.5 : min + rand() * (max - min);
   }
   for (const item of items) item.x -= v * dt;
-  const maxDelay = Math.max(0, ...players.map(p => p.alive ? p.delay : 0));
+  const maxDelay = Math.max(0, ...players.map(p => p.alive || p.offer ? p.delay : 0));
   items = items.filter((item) => item.x + maxDelay > -150);
   players.forEach((p, j) => {
+    if (p.offer && !p.remote && p.offer <= t) p.offer = 0;
+    if (!p.alive && !p.offer) return;
+    const drift = active(p, "ice") ? v * dt * 0.35 : 0;
+    p.delay += drift;
+    updateDrop(p, j, v * dt - drift);
     if (!p.alive) return;
     p.time += dt;
-    if (active(p, "ice")) p.delay += v * dt * 0.35;
     const airborne = p.y > 0;
     p.v -= 2000 * dt;
     p.y = Math.max(0, p.y + p.v * dt);
@@ -902,10 +953,6 @@ function step(dt) {
     }
     for (const item of items) {
       const dx = item.x + p.delay - 240;
-      if (item.power && !item.got[j] && Math.abs(dx - 390) < 55 && p.y < 128) {
-        item.got[j] = true;
-        if (!p.remote) collect(p, j, item.power);
-      }
       for (const q of item.coins) {
         if (
           !q.taken[j] &&
@@ -937,13 +984,17 @@ function step(dt) {
           continue;
         }
         p.alive = false;
+        if (!p.revived && p.coins >= REVIVE_COST) {
+          p.offer = t + 5;
+          if (online) online.snapAt = -1;
+        }
         burst(p, "hit");
         break;
       }
     }
   });
   if (online) report();
-  if (players.every((p) => !p.alive)) end();
+  if (players.every((p) => !p.alive && !p.offer)) end();
 }
 
 // ---------------------------------------------------------------------------
@@ -1060,6 +1111,11 @@ function connect(first) {
       if (Number.isInteger(msg.bonus)) p.bonus = msg.bonus;
       if (Number.isFinite(msg.delay) && msg.delay >= 0 && msg.delay <= d) p.delay = msg.delay;
       if (msg.buff) {
+        const {drop, pending, revived} = msg.buff;
+        p.drop = drop && Object.hasOwn(powers, drop.key) && Number.isFinite(drop.x) ? drop : null;
+        p.offer = pending > 0 ? t + Math.min(5, pending) : 0;
+        p.alive = !p.offer;
+        p.revived = revived === true;
         p.shield = msg.buff.shield === true;
         for (const key of ["ice", "star", "fog", "double", "magnet"]) {
           const left = msg.buff[key];
@@ -1074,7 +1130,9 @@ function connect(first) {
         p.y = msg.y;
         p.v = msg.v || 0;
       }
-      if (msg.alive === false && p.alive) {
+      if (msg.alive === false) {
+        p.offer = 0;
+        if (p.revived) p.coins -= REVIVE_COST;
         p.alive = false;
         burst(p, "hit");
       }
@@ -1127,14 +1185,15 @@ function report() {
     online.duck = duck;
     send({ type: "input", action: duck ? "duck" : "stand" });
   }
-  if (!p.alive && !online.dead) {
+  if (!p.alive && !p.offer && !online.dead) {
     online.dead = true;
-    send({ type: "dead", score: score(p), coins: p.coins, bonus: p.bonus, time: p.time });
+    send({ type: "dead", score: score(p), coins: earned(p), bonus: p.bonus, time: p.time });
     return;
   }
-  if (p.alive && t - (online.snapAt ?? -1) >= 0.1) {
+  if ((p.alive || p.offer) && t - (online.snapAt ?? -1) >= 0.1) {
     online.snapAt = t;
-    const buff = {shield: p.shield};
+    const buff = {shield: p.shield, drop: p.drop, revived: p.revived,
+      pending: Math.max(0, p.offer - t)};
     for (const key of Object.keys(p.until)) {
       if (active(p, key)) buff[key] = p.until[key] - t;
     }
@@ -1193,6 +1252,7 @@ function frame(now) {
   }
   for (let j = 0; j < mode; j++) lane(j);
   if (state === "count") countdown(now);
+  reviveButtons();
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

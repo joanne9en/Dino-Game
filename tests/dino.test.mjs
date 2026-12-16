@@ -9,7 +9,8 @@ function race(n = 2) {
   const ctx = vm.createContext({
     Path2D: class { rect() {} },
     document: {
-      getElementById: () => ({ getContext: () => ({save: noop, restore: noop, translate: noop, scale: noop, fill: noop, stroke: noop, fillRect: noop}) }),
+      createElement: () => ({append: noop}),
+      getElementById: () => ({replaceChildren: noop, append: noop, getContext: () => ({save: noop, restore: noop, translate: noop, scale: noop, fill: noop, stroke: noop, fillRect: noop}) }),
       querySelectorAll: () => [0,1,2].map(() => ({add: noop, selectedIndex: 0})),
     },
     window: {}, Option: class {}, performance, addEventListener: noop,
@@ -34,7 +35,7 @@ test("first flyer enters at 5 seconds, including a new round", () => {
 
 test("a shield covers an entire obstacle, but not a second one", () => {
   const run = race();
-  run("advance(140)");
+  run('collect(a,0,"shield"); b.until.star=10; advance(140)');
   assert.equal(run("a.shield"), true);
   run("advance(110)");
   assert.equal(run("a.alive && !a.shield"), true);
@@ -64,4 +65,35 @@ test("ice slows only the collector, fog affects the rival, solo excludes fog", (
 test("all pickup icons render on the track and status bar", () => {
   const run = race();
   run("for (const key of Object.keys(powers)) { badge(key, 0, 0, 1); badge(key, 0, 0, 0.55); }");
+});
+
+test("random lane drops start at 5s, repeat at 5-10s and do not change the course RNG", () => {
+  const run = race();
+  run("const expected = seeded(112); expected(); Math.random = seeded(789); a.until.star = b.until.star = 200; advance(499)");
+  assert.equal(run("!a.drop && !b.drop"), true);
+  run("advance(1)");
+  assert.equal(run("rand() === expected()"), true);
+  assert.equal(run("a.drop && b.drop && a.nextDrop !== b.nextDrop"), true);
+  for (let i = 0; i < 8; i++) {
+    run("globalThis.lastDrop = a.nextDrop; while(t + 1e-9 < lastDrop) step(.01)");
+    assert.equal(run("a.drop !== null && a.nextDrop-lastDrop >= 5 && a.nextDrop-lastDrop <= 10"), true);
+  }
+});
+
+test("revival costs 52, protects for 2s and cannot be bought twice", () => {
+  const run = race();
+  run("a.coins=104; b.until.star=20; advance(220)");
+  assert.equal(run("!a.alive && a.offer > t"), true);
+  run("const before = score(a); advance(50); revive(0)");
+  assert.equal(run('a.alive && a.coins===52 && score(a)===before && active(a,"star")'), true);
+  run("advance(210); a.drop=null; a.nextDrop=100; advance(250); revive(0)");
+  assert.equal(run('!a.alive && !a.offer && !active(a,"star")'), true);
+});
+
+test("51 coins cannot revive, 52 can, and an unused offer expires", () => {
+  const run = race();
+  run("a.coins=51; b.coins=52; advance(220); revive(0)");
+  assert.equal(run("!a.alive && !a.offer && b.offer>t && state==='play'"), true);
+  run("t=b.offer; step(.01); revive(1)");
+  assert.equal(run("!b.alive && b.coins===52 && !b.offer && state==='over'"), true);
 });
