@@ -1,6 +1,6 @@
 # Dino-Game · Pi-Motion Arcade
 
-從遊戲大廳可進入拳擊單人對練、恐龍單人跑酷或本機雙人競賽，也可開啟七種體感動作測試與樹莓派監控。跨裝置對戰、伺服器判定及排行榜是後續規劃。
+從遊戲大廳可進入拳擊單人對練、恐龍單人跑酷或本機雙人競賽，也能用 4 位數邀請碼開房與朋友線上對戰，並可開啟七種體感動作測試與樹莓派監控。排行榜是後續規劃。
 
 > **NCNU Linux 系統管理（LSA）期末專題（5 人小組）**  
 > 以 **Raspberry Pi 3 Model B（Debian 13）** 搭配 **Tailscale Zero-Trust** 打造的跨網段像素風雙人體感對戰街機平台——玩家透過 Tailscale 連線，使用瀏覽器遊玩，無需額外購買硬體。
@@ -100,8 +100,8 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 
 | 頁面 | 目前可用功能 |
 | --- | --- |
-| `/boxing.html` | A、D 出拳，按住 S 格擋，Esc 暫停。可畫對手臉或在體感設定校準。 |
-| `/js/dino/index.html` | P1 用 ↑、↓ 跳躍及蹲下，也可用鏡頭。P2 用 W、S。Esc 暫停或繼續。 |
+| `/boxing.html` | A、D 出拳，按住 S 格擋，Esc 暫停。可畫對手臉或在體感設定校準。「建立房間／加入房間」以 4 位數邀請碼線上對戰，由伺服器判定血量與勝負。 |
+| `/js/dino/index.html` | P1 用 ↑、↓ 跳躍及蹲下，也可用鏡頭。P2 用 W、S。Esc 暫停或繼續。「建立房間／加入房間」線上對戰：同一個種子產生相同賽道，畫面上下分割，金框是自己。 |
 | `/motion.html` | 鏡頭切換、七動作測試、WebSocket 延遲及系統監控。 |
 
 使用 Node.js 22.4 以上版本執行 `node --test tests/*.test.mjs`。另在服務啟動後執行 `node tests/smoke.mjs http://127.0.0.1:8000`，檢查大廳、遊戲資源、API 與 WebSocket。
@@ -156,7 +156,7 @@ sudo tailscale serve --bg 8000
 .
 ├── backend/
 │   ├── main.py              # FastAPI 入口、WebSocket 路由、靜態檔託管與系統監控
-│   ├── rooms.py             # （開發中）雙人拳擊與恐龍房間引擎
+│   ├── rooms.py             # 4 位數邀請碼雙人房間：拳擊伺服器判定、恐龍種子同步與結算
 │   ├── database.py          # （開發中）SQLite 排行榜 CRUD
 │   ├── sys_monitor.py       # （開發中）Pi 溫度、throttled、RAM 與連線監控模組
 │   └── requirements.txt     # Python 相依套件
@@ -200,7 +200,8 @@ sudo tailscale serve --bg 8000
 - [x] 開通 Tailscale HTTPS Certificates 並驗證 `tailscale serve` 正式網址
 - [x] 完成跳躍落地重設、出拳收手重設與防晃動調整
 - [x] 整合遊戲大廳、拳擊對練與恐龍單人及本機雙人模式
-- [ ] 跨裝置雙人房間、伺服器判定、SQLite 排行榜及整合版部署壓測
+- [x] 跨裝置雙人房間（4 位數邀請碼）、拳擊伺服器判定、恐龍同種子賽道
+- [ ] SQLite 排行榜及整合版部署壓測
 
 ---
 

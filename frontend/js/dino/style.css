@@ -61,7 +61,8 @@ button:active {
   transform: translateY(2px);
 }
 #menu,
-#dialog {
+#dialog,
+#room {
   position: absolute;
   top: 50%;
   left: 5%;
@@ -75,7 +76,8 @@ button:active {
   text-align: center;
   font-size: clamp(13px, 1.35vw, 18px);
 }
-#dialog {
+#dialog,
+#room {
   left: 50%;
   transform: translate(-50%, -50%);
   width: min(420px, 88%);
@@ -98,7 +100,8 @@ select {
   padding: 6px;
 }
 #menu button,
-#dialog button {
+#dialog button,
+#room > button {
   width: 100%;
   margin: 3% 0;
 }
@@ -218,6 +221,7 @@ button,
 select,
 #menu,
 #dialog,
+#room,
 #pause,
 aside {
   border-radius: 0;
@@ -227,7 +231,8 @@ section {
   box-shadow: 0 7px #060518;
 }
 #menu,
-#dialog {
+#dialog,
+#room {
   background: #281b44;
   border: 4px solid #ffefc7;
   box-shadow:
@@ -276,3 +281,46 @@ button {
   }
 }
 #monitor{flex-wrap:wrap}#monitor label{margin:0}#monitor span{font-size:13px}
+
+/* Online room panel */
+#room[hidden],
+#roomCode[hidden],
+#joinForm[hidden] {
+  display: none;
+}
+#room h2 {
+  margin: 0 0 4%;
+}
+#roomStatus.error {
+  color: #ff9a9a;
+}
+#roomCode {
+  display: block;
+  font: italic 1000 clamp(40px, 6vw, 72px)/1 system-ui;
+  letter-spacing: 0.16em;
+  color: #ffd052;
+  text-shadow: 0 4px #190e23;
+  margin: 2% 0 5%;
+}
+#joinForm {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin: 3% 0;
+}
+#codeInput {
+  width: 6.5ch;
+  font: 900 30px system-ui;
+  letter-spacing: 0.2em;
+  text-align: center;
+  background: #25142f;
+  color: #ffd052;
+  border: 2px solid #966587;
+  border-radius: 10px;
+}
+#host {
+  background: #9fd2ff;
+  box-shadow:
+    inset 0 3px #e2f2ff,
+    0 4px #4a6bb0;
+}

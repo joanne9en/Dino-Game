@@ -89,37 +89,136 @@ const torso = new Path2D("M0 0 H1200 V360 H811 V493 L765 575 L800 644 V685 H1200
 const upperArm = new Path2D("M748 413 H851 L881 505 L866 553 L934 617 L902 664 L805 632 L786 570 L749 546 Z");
 const lowerArm = new Path2D("M882 363 H1010 V680 H873 L845 641 L865 586 L864 545 L882 510 Z");
 
-function opponentArm(ctx, side, distance, y, reach, guard) {
+// Stretch the sprite's own upper arm and forearm between the shoulder, the
+// elbow and the wrist so a moving arm keeps the same muscles and outline.
+function spriteArm(ctx, side, elbowX, elbowY, wristX, wristY, thick = 1, forearm = true) {
   ctx.save();
   ctx.translate(600, 0);
   ctx.scale(side, 1);
   ctx.translate(-600, 0);
-  ctx.imageSmoothingEnabled = false;
-
-  const elbowX = 925 - (guard ? 74 : reach * 65);
-  const elbowY = 601 + (y - 330) * 0.5 - reach * 85;
-  const wristX = 600 + distance + 15 + reach * 84;
-  const wristY = y + 100 + reach * 68;
+  // Nearest-neighbour sampling leaves jagged spikes once the arm is rotated far.
+  ctx.imageSmoothingEnabled = !forearm;
+  ctx.imageSmoothingQuality = "high";
 
   // Map the upper arm's original shoulder-to-elbow vector to the moving elbow.
   ctx.save();
   ctx.translate(791, 486);
   ctx.rotate(Math.atan2(elbowY - 486, elbowX - 791));
-  ctx.scale(Math.hypot(elbowX - 791, elbowY - 486) / Math.hypot(134, 115), 1);
+  ctx.scale(Math.hypot(elbowX - 791, elbowY - 486) / Math.hypot(134, 115), thick);
   ctx.rotate(-Math.atan2(115, 134));
   ctx.translate(-791, -486);
   ctx.clip(upperArm);
   ctx.drawImage(boxer, 0, 0);
   ctx.restore();
+  if (!forearm) {
+    ctx.restore();
+    return;
+  }
 
   ctx.translate(elbowX, elbowY);
   ctx.rotate(Math.atan2(wristX - elbowX, elbowY - wristY));
-  ctx.scale(1 + reach * 0.35, Math.hypot(wristX - elbowX, elbowY - wristY) / Math.hypot(15, 171));
+  ctx.scale(thick, Math.hypot(wristX - elbowX, elbowY - wristY) / Math.hypot(15, 171));
   ctx.rotate(-Math.atan2(15, 171));
   ctx.translate(-925, -601);
   ctx.clip(lowerArm);
   ctx.drawImage(boxer, 0, 0);
   ctx.restore();
+}
+
+function opponentArm(ctx, side, distance, y, reach, guard) {
+  const elbowX = 925 - (guard ? 74 : reach * 65);
+  const elbowY = 601 + (y - 330) * 0.5 - reach * 85;
+  const wristX = 600 + distance + 15 + reach * 84;
+  const wristY = y + 100 + reach * 68;
+  spriteArm(ctx, side, elbowX, elbowY, wristX, wristY, 1 + reach * 0.35);
+}
+
+// A punch is drawn as a real limb: shoulder -> elbow -> wrist, with the glove
+// aligned to the forearm. Parts nearer the camera are drawn thicker.
+const PUNCH_TARGET = [535, 930];
+
+// A forearm that is stretched far from its resting pose is drawn as a clean
+// tapered tube in the sprite's skin colours instead of stretching its pixels.
+const SKIN = ["#f68239", "#ca5e25", "#903b1a"];
+
+function tube(ctx, a, b, wa, wb) {
+  const dx = b[0] - a[0], dy = b[1] - a[1];
+  const length = Math.hypot(dx, dy) || 1;
+  let nx = -dy / length, ny = dx / length;
+  if (ny > 0) { nx = -nx; ny = -ny; } // the lit edge faces up
+  const edge = (p, w, k) => [p[0] + nx * w * k, p[1] + ny * w * k];
+  const shape = () => {
+    ctx.beginPath();
+    ctx.moveTo(...edge(a, wa, 0.5));
+    ctx.lineTo(...edge(b, wb, 0.5));
+    ctx.lineTo(...edge(b, wb, -0.5));
+    ctx.lineTo(...edge(a, wa, -0.5));
+    ctx.closePath();
+  };
+  const mid = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+  const w = (wa + wb) / 2;
+  const shade = ctx.createLinearGradient(...edge(mid, w, 0.5), ...edge(mid, w, -0.5));
+  for (const [stop, color] of [[0, 0], [0.3, 0], [0.3, 1], [0.66, 1], [0.66, 2], [1, 2]])
+    shade.addColorStop(stop, SKIN[color]);
+  ctx.save();
+  shape();
+  ctx.fillStyle = shade;
+  ctx.fill();
+  ctx.lineWidth = 9;
+  ctx.lineJoin = "round";
+  ctx.strokeStyle = "#0f0411";
+  ctx.stroke();
+  ctx.restore();
+}
+
+// Where the shoulder, elbow, wrist and glove sit for one arm. side is -1 or 1.
+function armPose(side, reach, y, size) {
+  const x = (local) => 600 + side * (local - 600);
+  const shoulder = [x(791), 486];
+  const [tx, ty] = PUNCH_TARGET;
+  const lift = -70 * Math.sin(Math.PI * reach);
+  const fist = [
+    x(925 + (tx - 925) * reach),
+    y + (ty - y) * reach + lift,
+  ];
+  const aim = [x(tx) - shoulder[0], ty - shoulder[1]];
+  const aimAngle = Math.atan2(-side * aim[0], -aim[1]);
+  const angle = 0.15 + (aimAngle - 0.15) * reach;
+  const up = [-side * Math.sin(angle), -Math.cos(angle)];
+  const wrist = [fist[0] - up[0] * 0.6 * size, fist[1] - up[1] * 0.6 * size];
+  const rest = [x(925), 601];
+  const bent = [
+    (shoulder[0] + wrist[0]) / 2 + side * 30,
+    (shoulder[1] + wrist[1]) / 2 + 50,
+  ];
+  const elbow = [
+    rest[0] + (bent[0] - rest[0]) * reach,
+    rest[1] + (bent[1] - rest[1]) * reach,
+  ];
+  return { shoulder, elbow, wrist, fist, angle };
+}
+
+function cap(ctx, p, width) {
+  ctx.save();
+  ctx.beginPath();
+  ctx.arc(p[0], p[1], width / 2, 0, Math.PI * 2);
+  ctx.fillStyle = SKIN[1];
+  ctx.fill();
+  ctx.lineWidth = 9;
+  ctx.strokeStyle = "#0f0411";
+  ctx.stroke();
+  ctx.restore();
+}
+
+function strikeArm(ctx, side, reach, y, size) {
+  const pose = armPose(side, reach, y, size);
+  const near = 1 + reach * 0.4;
+  // Parts closer to the camera are thicker, so the arm reads as coming forward.
+  tube(ctx, pose.shoulder, pose.elbow, 118 * near, 124 * near);
+  cap(ctx, pose.shoulder, 118 * near);
+  cap(ctx, pose.elbow, 112 * near);
+  tube(ctx, pose.elbow, pose.wrist, 116 * near, size * 0.5);
+  glove(ctx, side, pose.fist[0], pose.fist[1], size, false, reach, pose.angle);
 }
 
 export function portrait(canvas, face, name, preview = false) {
@@ -172,11 +271,11 @@ function forearm(ctx, width) {
   ctx.restore();
 }
 
-function glove(ctx, side, x, y, width, blue, reach = 0) {
+function glove(ctx, side, x, y, width, blue, reach = 0, angle = 0.15 + reach * (blue ? 0.42 : 0.32)) {
   ctx.save();
   ctx.translate(x, y);
   ctx.scale(-side, 1);
-  ctx.rotate(0.15 + reach * (blue ? 0.42 : 0.32));
+  ctx.rotate(angle);
   if (blue) forearm(ctx, width);
   if (blue)
     ctx.drawImage(
@@ -234,6 +333,15 @@ export function draw(ctx, state, face, time, home, fall, rival = "JIM") {
   if (!cpu.hp) ctx.rotate(fall * 1.53);
   ctx.scale(0.3, 0.3 + bob * 0.002 - cpu.hurt * 0.1);
   ctx.translate(-600 + cpu.hurt * 160, -1312);
+  // Lean into the punch: lunge toward the camera and turn the shoulders.
+  const punchSide = cpu.punch ? (cpu.punch.action === "PUNCH_R" ? -1 : 1) : 0;
+  const lunge = punchSide ? extension(cpu, -punchSide) : 0;
+  if (lunge) {
+    ctx.translate(600, 1100);
+    ctx.rotate(-punchSide * 0.05 * lunge);
+    ctx.scale(1 + 0.07 * lunge, 1 + 0.07 * lunge);
+    ctx.translate(-600, -1100);
+  }
   ctx.save();
   ctx.clip(torso);
   body(ctx, face, rival);
@@ -244,6 +352,10 @@ export function draw(ctx, state, face, time, home, fall, rival = "JIM") {
     const reach = extension(cpu, -side);
     const distance = cpu.guard ? 146 : 325 - reach * 210;
     const y = cpu.guard ? 280 : 330 + bob * 4 + cpu.windup * 110 - reach * 70;
+    if (reach > 0 && !cpu.guard) {
+      strikeArm(ctx, side, reach, y + reach * 70, 305 + reach * 60);
+      continue;
+    }
     opponentArm(ctx, side, distance, y, reach, cpu.guard);
     glove(ctx, side, 600 + side * distance, y, 305 + reach * 295, false, reach);
   }

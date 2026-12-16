@@ -24,7 +24,7 @@ test("lobby opens each page and each page links back", async () => {
 test("game assets load from their public paths", async () => {
   const paths = [
     "/arcade/lobby.css", "/arcade/boxing.webp", "/arcade/dino.webp",
-    "/boxing/main.js", "/boxing/ring.png", "/boxing/camera.js",
+    "/boxing/main.js", "/boxing/ring.png", "/boxing/camera.js", "/boxing/online.js",
     "/js/dino/style.css", "/js/dino/pixel.ttf", "/js/dino/js/game.js",
     "/js/dino/js/motion.js", "/js/pose_tracker.js",
   ];
@@ -60,5 +60,83 @@ test("health and motion WebSocket round trip", async () => {
     });
   } finally {
     ws.close();
+  }
+});
+
+// Opens a socket to /ws/{game} and collects its JSON messages.
+function client(game) {
+  const url = new URL("/ws/" + game, origin);
+  url.protocol = origin.protocol === "https:" ? "wss:" : "ws:";
+  const ws = new WebSocket(url);
+  const inbox = [];
+  const waiters = [];
+  ws.onmessage = ({ data }) => {
+    const msg = JSON.parse(data);
+    const i = waiters.findIndex((w) => w.type === msg.type);
+    if (i >= 0) waiters.splice(i, 1)[0].resolve(msg);
+    else inbox.push(msg);
+  };
+  const opened = new Promise((resolve, reject) => {
+    ws.onopen = resolve;
+    ws.onerror = () => reject(new Error(game + " socket failed"));
+  });
+  return {
+    ws,
+    opened,
+    send: (msg) => ws.send(JSON.stringify(msg)),
+    next(type) {
+      const i = inbox.findIndex((m) => m.type === type);
+      if (i >= 0) return Promise.resolve(inbox.splice(i, 1)[0]);
+      return new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error("no " + type)), 8000);
+        waiters.push({ type, resolve: (m) => (clearTimeout(timer), resolve(m)) });
+      });
+    },
+  };
+}
+
+test("two players meet with a four-digit code and the server referees boxing", async () => {
+  const host = client("boxing");
+  const guest = client("boxing");
+  try {
+    await Promise.all([host.opened, guest.opened]);
+    host.send({ type: "create" });
+    const { code } = await host.next("room");
+    assert.match(code, /^\d{4}$/);
+    guest.send({ type: "join", code: "x" + code.slice(1) });
+    assert.equal((await guest.next("error")).type, "error");
+    guest.send({ type: "join", code });
+    const [a, b] = await Promise.all([host.next("start"), guest.next("start")]);
+    assert.equal(a.state.players.length, 2);
+    assert.equal(b.state.players[0].hp, 100);
+    guest.send({ type: "face_texture", png: "data:image/png;base64,AAAA" });
+    assert.equal((await host.next("face_texture")).png, "data:image/png;base64,AAAA");
+    const state = await host.next("state"); // first tick after the countdown
+    assert.ok(state.state.remaining <= 60);
+  } finally {
+    host.ws.close();
+    guest.ws.close();
+  }
+});
+
+test("dino rooms share one seed and report both scores", async () => {
+  const host = client("dino");
+  const guest = client("dino");
+  try {
+    await Promise.all([host.opened, guest.opened]);
+    host.send({ type: "create" });
+    const { code } = await host.next("room");
+    guest.send({ type: "join", code });
+    const [a, b] = await Promise.all([host.next("start"), guest.next("start")]);
+    assert.equal(a.seed, b.seed);
+    host.send({ type: "input", action: "jump" });
+    assert.equal((await guest.next("input")).action, "jump");
+    host.send({ type: "dead", score: 120, coins: 2, time: 10 });
+    guest.send({ type: "dead", score: 90, coins: 1, time: 8 });
+    assert.deepEqual((await host.next("over")).scores, [120, 90]);
+    assert.deepEqual((await guest.next("over")).scores, [90, 120]);
+  } finally {
+    host.ws.close();
+    guest.ws.close();
   }
 });

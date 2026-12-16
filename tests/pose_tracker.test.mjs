@@ -11,6 +11,7 @@ function fixture(config = {}, leftDir = 1) {
     rise = 0, hand = 15, angle = 90, depth = 0.1, raised = false,
     shift = 0, x = 0, y = 0, otherX = 0, otherY = 0, visibility = 1,
     elbowX = 0, elbowY = 0, otherElbowX = elbowX, otherElbowY = elbowY,
+    otherDepth = 0,
   } = {}) {
     const center = 0.5 + shift * 0.2;
     const lm = Array.from({ length: 17 }, () => ({ x: center, y: 0.5 - rise * 0.2 }));
@@ -32,6 +33,7 @@ function fixture(config = {}, leftDir = 1) {
     const world = lm.map(() => ({ x: 0, y: 0, z: 0 }));
     world[hand - 2].x = 0.25;
     world[hand] = { x: 0.25 - depth / Math.tan(angle * Math.PI / 180), y: 0, z: -depth };
+    world[31 - hand].z = -otherDepth;
     tracker.detectActions(lm, world, time);
   }
   return { frame, events, states: tracker.states, count: key => events.filter(e => e === key).length };
@@ -489,4 +491,111 @@ test("slow wrist drift and a stationary bent arm are not boxing jabs", () => {
     frame(10 + i * 30, { angle: 92 + i * 2, depth: 0.16 + i * 0.009 });
   }
   assert.equal(count("PUNCH_L"), 0);
+});
+
+// Sensitivity levels from the boxing setup dialog.
+import { SENSITIVITY } from "../frontend/js/pose_tracker.js";
+
+test("medium and high sensitivity catch a lighter straight that the tuned default misses", () => {
+  for (const [level, expected] of [[undefined, 0], [SENSITIVITY.low, 0], [SENSITIVITY.medium, 1], [SENSITIVITY.high, 1]]) {
+    const { frame, count } = fixture({ ...boxing, sensitivity: level });
+    frame(10, { ...chin, angle: 95, depth: 0.15 });
+    frame(80, { ...chin, angle: 108, depth: 0.21 });
+    assert.equal(count("PUNCH_L"), expected, "sensitivity " + level);
+  }
+});
+
+test("no sensitivity level turns slow wrist drift or a held guard into a punch", () => {
+  for (const level of Object.values(SENSITIVITY)) {
+    const drift = fixture({ boxing: true, sensitivity: level });
+    for (let i = 0; i <= 10; i++) {
+      drift.frame(10 + i * 30, { angle: 92 + i * 2, depth: 0.16 + i * 0.009 });
+    }
+    assert.equal(drift.count("PUNCH_L"), 0, "drift at " + level);
+    const held = fixture({ ...boxing, sensitivity: level });
+    for (let t = 10; t < 600; t += 40) held.frame(t, cheekGuard);
+    assert.equal(held.count("PUNCH_L") + held.count("PUNCH_R"), 0, "guard at " + level);
+  }
+});
+
+test("fists dropped to mouth height release the guard", () => {
+  const { frame, states } = fixture(boxing);
+  frame(10, cheekGuard);
+  frame(50, cheekGuard);
+  assert.equal(states.GUARD, true);
+  // Wrists 0.18 shoulder widths below the nose used to keep the guard up.
+  frame(90, { ...cheekGuard, y: -0.32, otherY: -0.32 });
+  assert.equal(states.GUARD, false);
+});
+
+test("high sensitivity raises a slightly wide guard that medium rejects", () => {
+  const wide = { ...cheekGuard, x: 0.55, otherX: 0.55 };
+  for (const [level, expected] of [[1, false], [SENSITIVITY.high, true]]) {
+    const { frame, states } = fixture({ ...boxing, sensitivity: level });
+    frame(10, wide);
+    frame(50, wide);
+    assert.equal(states.GUARD, expected, "sensitivity " + level);
+  }
+});
+
+test("the boxing guard holdoff keeps a returning high guard from canceling the punch", () => {
+  // camera.js extends the impact window by 120 ms for this reason.
+  const { frame, states } = fixture({ ...boxing, impactMs: IMPACT * 1000 + 120 });
+  const match = new LocalMatch(() => {});
+  const [, cpu] = match.state.players;
+  frame(10, cheekGuard);
+  frame(80, { ...cheekGuard, angle: 146, depth: 0.39 });
+  // The referee (local game loop or the Pi) receives the punch about 90 ms
+  // later, so its impact is due around t = 330 ms on the tracker's clock.
+  match.send({ type: "action", action: "PUNCH_L" });
+  // The hands are back at the face just after the old 160 ms block.
+  frame(250, cheekGuard);
+  frame(290, cheekGuard);
+  match.tick(0.1);
+  match.send({ type: "action", action: states.GUARD ? "GUARD" : "IDLE" });
+  match.tick(0.1);
+  assert.equal(cpu.hp, 90, "the punch must still land");
+});
+
+// Raising both fists into a guard, one ahead of the other.
+const low = { x: 0.3, otherX: 0.3, y: 0.7, otherY: 0.7, angle: 92, depth: 0.12 };
+const lift = [
+  [10, low],
+  [60, { ...low, y: 0.25, otherY: 0.55, angle: 104, depth: 0.2 }],
+  [110, { ...low, y: -0.2, otherY: 0.3, angle: 122, depth: 0.3 }],
+  [160, { ...low, y: -0.45, otherY: 0.05, angle: 128, depth: 0.33 }],
+  [210, { ...low, y: -0.5, otherY: -0.1, angle: 126, depth: 0.32 }],
+];
+
+test("lifting both hands with the left one higher is not a punch", () => {
+  for (const level of [1, ...Object.values(SENSITIVITY)]) {
+    const { frame, count } = fixture({ ...boxing, sensitivity: level });
+    for (const [time, pose] of lift) frame(time, pose);
+    // Holding the uneven high hands afterwards is not a punch either.
+    for (let t = 260; t <= 700; t += 40) frame(t, lift[4][1]);
+    assert.equal(count("PUNCH_L") + count("PUNCH_R"), 0, "sensitivity " + level);
+  }
+});
+
+test("the same left-hand motion is still a punch while the right hand holds still", () => {
+  const { frame, count } = fixture(boxing);
+  for (const [time, pose] of lift) frame(time, { ...pose, otherY: 0.7 });
+  assert.equal(count("PUNCH_L"), 1);
+});
+
+test("a jab right after lifting into guard is accepted once both hands settle", () => {
+  const { frame, count } = fixture(boxing);
+  for (const [time, pose] of lift) frame(time, pose);
+  const set = { ...chin, angle: 95, depth: 0.15 };
+  for (let t = 260; t <= 500; t += 40) frame(t, set);
+  frame(560, { ...chin, angle: 140, depth: 0.36 });
+  assert.equal(count("PUNCH_L"), 1);
+});
+
+test("pushing both hands forward together is not a punch", () => {
+  const { frame, count } = fixture(boxing);
+  frame(10, { ...chin, angle: 95, depth: 0.12, otherDepth: 0.12 });
+  frame(60, { ...chin, angle: 120, depth: 0.26, otherDepth: 0.24 });
+  frame(110, { ...chin, angle: 138, depth: 0.36, otherDepth: 0.33 });
+  assert.equal(count("PUNCH_L") + count("PUNCH_R"), 0);
 });

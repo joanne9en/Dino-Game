@@ -36,7 +36,12 @@ export const DEFAULT_CONFIG = {
   leanThresh: 0.30, // lateral shoulder shift in shoulder-widths
   noJumpAssist: false, // raise both hands above head to trigger JUMP
   mirrorVideo: true,
+  // Boxing only. 1 keeps the tuned thresholds; larger accepts weaker punches
+  // and a looser guard. The setup dialog maps 低/中/高 to these values.
+  sensitivity: 1,
 };
+
+export const SENSITIVITY = { low: 0.85, medium: 1.15, high: 1.35 };
 
 function angleDeg3D(a, b, c) {
   // Angle at point b formed by vectors ba and bc
@@ -56,6 +61,7 @@ function angleDeg3D(a, b, c) {
 // Each hand must return before it can score again. A swing can stay bent
 // throughout, so use the sideways return instead of just the elbow angle.
 function handReturned(recovery, arm, now, nearChin) {
+  const ease = recovery.ease ?? 1;
   if (!arm.visible) {
     recovery.guardSince = null;
     return false;
@@ -67,9 +73,9 @@ function handReturned(recovery, arm, now, nearChin) {
   if (recovery.swing && !recovery.boxing) return false;
   // A short jab can return to a high guard between two camera samples.
   if (nearChin && arm.angle < 120 && arm.depth <= 0.30 &&
-      (recovery.peakDepth - arm.depth >= 0.05 || recovery.peakAngle - arm.angle >= 22)) return true;
+      (recovery.peakDepth - arm.depth >= 0.05 / ease || recovery.peakAngle - arm.angle >= 22 / ease)) return true;
   if (recovery.boxing && arm.angle < 115 && arm.depth <= 0.29 &&
-      recovery.peakDepth - arm.depth >= 0.075) return true;
+      recovery.peakDepth - arm.depth >= 0.075 / ease) return true;
   if (recovery.swing && arm.angle < 102 && arm.depth < 0.20) {
     // A held hook is also bent. Require actual movement back toward the guard.
     return arm.x - recovery.innerX >= 0.15;
@@ -458,6 +464,8 @@ export class PoseTracker {
       let minAngle = angle;
       let refSample = hist[0] ?? sample;
       let inward = 0;
+      // How far the wrist has climbed recently, in shoulder widths.
+      let rise = 0;
       for (const s of hist) {
         if (s.depth < minDepth) minDepth = s.depth;
         if (s.angle < minAngle) minAngle = s.angle;
@@ -465,6 +473,7 @@ export class PoseTracker {
         if (now - s.ts >= 55) refSample = s;
         // Track fast horizontal travel in shoulder widths, not screen pixels.
         const age = now - s.ts;
+        if (age >= 30 && age <= 300) rise = Math.max(rise, s.y - y);
         if (age >= 30 && age <= 200 && Math.abs(s.y - y) <= 0.32 &&
             s.x - x >= 2.4 * age / 1000) {
           inward = Math.max(inward, s.x - x);
@@ -474,7 +483,7 @@ export class PoseTracker {
       const vel = (depth - refSample.depth) / winDt;
       const thrust = depth - minDepth;
       const angleGain = angle - minAngle;
-      return { depth, vel, thrust, angle, angleGain, visible, x, y, inward };
+      return { depth, vel, thrust, angle, angleGain, visible, x, y, inward, rise };
     };
 
     const armL = analyzeArm("L", lw, rawDepthL, elbowAngleL);
@@ -503,8 +512,11 @@ export class PoseTracker {
     // Hands on the crown: the wrists sit near the temples and the elbows
     // flare out beyond the shoulders. Use the visible bend in the image
     // rather than estimated Z angles when both forearms point inward.
+    // Sensitivity loosens only boxing thresholds. ease > 1 is more sensitive.
+    const ease = this.config.boxing ? (this.config.sensitivity ?? 1) : 1;
+    const guardEase = Math.max(0, (ease - 1) * 0.25);
     const onCrown = (wrist, elbow, dir) => {
-      const margin = this.states.GUARD ? 0.08 : 0;
+      const margin = this.states.GUARD ? 0.08 : guardEase;
       const side = faceOffset(wrist, dir);
       const height = (noseY - wrist.y) / sw;
       return (elbow.visibility ?? 1) > 0.45 &&
@@ -521,12 +533,15 @@ export class PoseTracker {
     // Only the original, tight forehead pose can preempt a punch. In the wider
     // band, let the existing jab/swing checks run before accepting guard.
     const coversHead = (wrist, elbow, dir, tight) => {
-      const margin = this.states.GUARD ? 0.08 : 0;
+      const margin = this.states.GUARD ? 0.08 : guardEase;
+      // Keep the lower edge tight: fists resting at the chin must drop the
+      // guard, and must not raise it. Only a small hysteresis applies there.
+      const low = this.states.GUARD ? 0.04 : 0;
       const side = faceOffset(wrist, dir);
       const height = (noseY - wrist.y) / sw;
       return side >= (tight ? 0.02 : -0.04) - margin &&
         side <= (tight ? 0.42 : 0.52) + margin &&
-        height >= (tight ? 0.08 : -0.12) - margin &&
+        height >= (tight ? 0.08 : -0.12) - low &&
         height <= (tight ? 0.62 : 0.76) + margin &&
         elbow.y - wrist.y >= ((tight ? 0.25 : 0.18) - margin) * sw &&
         Math.abs(elbow.x - wrist.x) <= ((tight ? 0.45 : 0.55) + margin) * sw;
@@ -534,9 +549,23 @@ export class PoseTracker {
     const bothCover = (tight) =>
       coversHead(lw, lm[13], leftDir, tight) && coversHead(rw, lm[14], -leftDir, tight);
     const headGuard = this.config.boxing && lwVis > 0.45 && rwVis > 0.45 &&
-      Math.max(armL.angle, armR.angle) < (this.states.GUARD ? 142 : 130) &&
+      Math.max(armL.angle, armR.angle) < (this.states.GUARD ? 142 : 130 + guardEase * 60) &&
       bothCover(false);
     const foreheadGuard = headGuard && bothCover(true);
+
+    // Raising both fists into a guard moves both arms at once, and the
+    // leading hand can pass the jab thresholds before the other reaches the
+    // face. A real punch moves one hand while the other holds still, so
+    // matching motion of both arms blocks new punches for a moment. The
+    // trailing hand needs less travel because it starts a little later.
+    const climbs = (lead, trail) => lead.visible && trail.visible &&
+      lead.rise >= 0.25 && trail.rise >= 0.12;
+    const pushes = (a) => a.visible && a.vel >= 0.45;
+    if (this.config.boxing && (climbs(armL, armR) || climbs(armR, armL) ||
+        (pushes(armL) && pushes(armR)))) {
+      this.liftUntil = now + 250;
+    }
+    const lifting = now < (this.liftUntil ?? 0);
 
     // ---------------------------------------------------------
     // 2. Resolve punches before interpreting torso movement in this frame.
@@ -567,7 +596,7 @@ export class PoseTracker {
       }
 
       // Discard the lift into guard so it cannot become a jab on release.
-      if (crownGuard || foreheadGuard) {
+      if (crownGuard || foreheadGuard || lifting) {
         const hist = this.armHistory[side];
         hist.splice(0, hist.length - 1);
         return;
@@ -581,33 +610,38 @@ export class PoseTracker {
         now >= this.cooldownUntil[key] &&
         (this.config.boxing || !this.states.DUCK)
       ) {
+        // Higher sensitivity lowers distances, speeds and angle gains, and
+        // opens the elbow-angle limits a little. Travel needed for a slow,
+        // controlled straight stays fixed so drifting hands remain quiet.
+        const k = 1 / ease;
+        const bend = (ease - 1) * 30;
         // Path 1: Clear elbow extension + forward wrist reach
         const elbowPunch =
-          arm.angle >= targetAngle &&
-          arm.depth >= this.config.punchDepth &&
-          (arm.angleGain >= 18 || arm.thrust >= 0.08);
+          arm.angle >= targetAngle - bend &&
+          arm.depth >= this.config.punchDepth * k &&
+          (arm.angleGain >= 18 * k || arm.thrust >= 0.08 * k);
 
         // Path 2: Direct-into-camera jab where 2D foreshortening lowers angle slightly
         const zThrustPunch =
-          arm.depth >= this.config.punchDepth + 0.08 &&
-          arm.thrust >= 0.09 &&
-          arm.vel >= this.config.punchVel &&
-          arm.angle >= 105;
+          arm.depth >= (this.config.punchDepth + 0.08) * k &&
+          arm.thrust >= 0.09 * k &&
+          arm.vel >= this.config.punchVel * k &&
+          arm.angle >= 105 - bend;
 
         // Short, fast jabs often point straight into the lens. Require both
         // elbow opening and forward speed so a stationary high guard stays quiet.
-        const shortJab = this.config.boxing && arm.angle >= 105 &&
-          arm.angleGain >= 14 && arm.depth >= 0.20 &&
-          arm.thrust >= 0.065 && arm.vel >= 0.55;
+        const shortJab = this.config.boxing && arm.angle >= 105 - bend &&
+          arm.angleGain >= 14 * k && arm.depth >= 0.20 * k &&
+          arm.thrust >= 0.065 * k && arm.vel >= 0.55 * k;
         // A deliberate straight can have low peak velocity or a foreshortened
         // elbow. Require both forward travel and extension from the same sample.
-        const controlledStraight = this.config.boxing && arm.angle >= 110 &&
-          arm.depth >= 0.21 && this.armHistory[side].some(sample =>
+        const controlledStraight = this.config.boxing && arm.angle >= 110 - bend &&
+          arm.depth >= 0.21 * k && this.armHistory[side].some(sample =>
             now - sample.ts >= 80 && arm.depth - sample.depth >= 0.10 &&
             arm.angle - sample.angle >= 16 && Math.abs(arm.y - sample.y) < 0.35);
         if (elbowPunch || zThrustPunch || shortJab || controlledStraight || swing) {
           this.punchRecovery[side] = {
-            boxing: this.config.boxing, swing, peakDepth: arm.depth, peakAngle: arm.angle,
+            boxing: this.config.boxing, swing, peakDepth: arm.depth, peakAngle: arm.angle, ease,
             innerX: arm.x, guardSince: null,
           };
           this.cooldownUntil[key] = now + (this.config.boxing ? 120 : 220);
