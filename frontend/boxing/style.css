@@ -326,3 +326,54 @@ video {
     font-size: 2.2cqw;
   }
 }
+
+/* Online room dialog */
+#room {
+  width: min(360px, 92vw);
+}
+#room-status {
+  min-height: 1.4em;
+}
+#room-status.error {
+  color: #ff8f9f;
+}
+#room-code {
+  display: block;
+  margin: 6px 0 16px;
+  font: 1000 italic 64px/1 system-ui;
+  letter-spacing: 0.18em;
+  color: #ffda57;
+  text-shadow: 0 4px #240c3e;
+}
+#room-code[hidden],
+#join-form[hidden] {
+  display: none;
+}
+#join-form {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  margin-bottom: 14px;
+}
+#code-input {
+  width: 6.5ch;
+  font: 900 32px system-ui;
+  letter-spacing: 0.2em;
+  text-align: center;
+  background: #120a20;
+  color: #ffda57;
+  border: 2px solid #b993ff;
+  border-radius: 8px;
+}
+
+/* Motion sensitivity in the setup dialog */
+.level {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+  margin: 0 0 12px;
+}
+.level select {
+  width: auto;
+}

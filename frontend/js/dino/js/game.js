@@ -63,7 +63,20 @@ let mode = 1,
   items = [],
   spawn = 0,
   high = 0,
-  theme = 0;
+  theme = 0,
+  rand = Math.random,
+  // Online race: { socket, code, dino, countdown, sent... } while in a room.
+  online = null;
+// Small deterministic PRNG. Both browsers seed it with the server's number.
+function seeded(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let x = Math.imul(a ^ (a >>> 15), 1 | a);
+    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
+    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
+  };
+}
 try {
   high = Number(localStorage.dinoPixel) || 0;
 } catch {}
@@ -504,13 +517,11 @@ function lane(index) {
     } else {
       text("出局", 185, y - 24, 36, ink);
     }
-    box(20, 16, 303, 51, ink, 25, cream);
-    text(
-      "P" + (index + 1) + "   " + String(score(p)).padStart(5, "0"),
-      42,
-      51,
-      26,
-    );
+    const tag = online ? (index ? "對手" : "你") : "P" + (index + 1);
+    box(20, 16, 303, 51, ink, 25, online && !index ? gold : cream);
+    text(tag + "   " + String(score(p)).padStart(5, "0"), 42, 51, 26, online && !index ? gold : cream);
+    if (online && !p.alive && index === 0 && players[1]?.alive)
+      text("等待對手完賽…", 470, y - 120, 34, ink);
     coin(232, 45);
     text(p.coins, 257, 50, 23, gold);
     box(475, 16, 250, 51, ink, 25, cream);
@@ -523,6 +534,12 @@ function lane(index) {
     );
     drawLevel();
     if (index) box(0, 0, 1200, 5, ink);
+    if (online && !index) {
+      // Gold frame marks your own lane.
+      c.strokeStyle = gold;
+      c.lineWidth = 8;
+      c.strokeRect(4, 4, 1192, h - 8);
+    }
   }
   c.restore();
 }
@@ -533,7 +550,8 @@ function start(n) {
   previousType = -1;
   items = [];
   players = Array.from({ length: n }, (_, j) => ({
-    i: select[j].selectedIndex,
+    i: online && j ? (online.peerDino ?? 1) : select[j].selectedIndex,
+    remote: Boolean(online && j),
     time: 0,
     coins: 0,
     alive: true,
@@ -545,8 +563,9 @@ function start(n) {
       return !this.y && (this.key || this.motion);
     },
   }));
-  $("menu").hidden = $("dialog").hidden = true;
-  $("pause").hidden = false;
+  $("menu").hidden = $("dialog").hidden = $("room").hidden = true;
+  // An online race cannot be paused.
+  $("pause").hidden = Boolean(online);
 }
 function input(j, a, source = "motion") {
   let p = players[j];
@@ -554,13 +573,17 @@ function input(j, a, source = "motion") {
   if (a === "stand") p[source] = false;
   if (state !== "play" || !p.alive) return;
   if (a === "duck") p[source] = true;
-  if (a === "jump" && !p.y && !p.crouch()) p.v = 890;
+  if (a === "jump" && !p.y && !p.crouch()) {
+    p.v = 890;
+    if (online && !p.remote) send({ type: "input", action: "jump" });
+  }
 }
 window.dinoInput = (j, a) => input(j, a);
 addEventListener("dino-action", (e) =>
   input(e.detail.player ?? 0, e.detail.action),
 );
 function pause() {
+  if (online) return;
   if (state === "pause") {
     state = "play";
     $("dialog").hidden = true;
@@ -576,8 +599,12 @@ function pause() {
 $("solo").onclick = () => start(1);
 $("duo").onclick = () => start(2);
 $("pause").onclick = pause;
-$("resume").onclick = () => (state === "pause" ? pause() : start(mode));
+$("resume").onclick = () => {
+  if (online) return rematch();
+  state === "pause" ? pause() : start(mode);
+};
 $("home").onclick = () => {
+  leave();
   state = "menu";
   mode = 1;
   theme = select[2].selectedIndex % 4;
@@ -595,7 +622,7 @@ onkeydown = onkeyup = (e) => {
   const duck = name === "KeyS" || name === "ArrowDown";
   if (down || duck)
     input(
-      +name.startsWith("Key"),
+      online ? 0 : +name.startsWith("Key"),
       duck ? (down ? "duck" : "stand") : "jump",
       "key",
     );
@@ -605,6 +632,7 @@ onblur = () => {
   if (state === "play") pause();
 };
 function end() {
+  if (online) return;
   state = "over";
   $("pause").hidden = true;
   $("dialog").hidden = false;
@@ -664,9 +692,9 @@ function step(dt) {
     const type =
       previousType < 0
         ? 0
-        : previousType !== 2 && Math.random() < level.fly
+        : previousType !== 2 && rand() < level.fly
           ? 2
-          : ground[Math.floor(Math.random() * ground.length)];
+          : ground[Math.floor(rand() * ground.length)];
     previousType = type;
     items.push({
       x: 1300,
@@ -678,7 +706,7 @@ function step(dt) {
       })),
     });
     const [min, max] = level.gap;
-    spawn = min + Math.random() * (max - min);
+    spawn = min + rand() * (max - min);
   }
   for (const item of items) item.x -= v * dt;
   items = items.filter((item) => item.x > -150);
@@ -702,6 +730,7 @@ function step(dt) {
         }
       }
       if (
+        !p.remote &&
         Math.abs(dx) < k * 75 &&
         (item.type === 2
           ? !p.crouch() && p.y < 126
@@ -712,8 +741,197 @@ function step(dt) {
       }
     }
   });
+  if (online) report();
   if (players.every((p) => !p.alive)) end();
 }
+
+// ---------------------------------------------------------------------------
+// Online race: four-digit invite code, same seed, you on top, rival below.
+// ---------------------------------------------------------------------------
+const room = $("room"),
+  roomStatus = $("roomStatus"),
+  roomCode = $("roomCode"),
+  codeInput = $("codeInput");
+function send(msg) {
+  if (online?.socket.readyState === WebSocket.OPEN)
+    online.socket.send(JSON.stringify(msg));
+}
+function roomSay(textValue, error = false) {
+  roomStatus.textContent = textValue;
+  roomStatus.classList.toggle("error", error);
+}
+function leave() {
+  const old = online;
+  online = null;
+  rand = Math.random;
+  if (old && old.socket.readyState <= 1) old.socket.close();
+}
+function openRoom(title, joining) {
+  leave();
+  $("roomTitle").textContent = title;
+  roomCode.hidden = true;
+  $("joinForm").hidden = !joining;
+  $("menu").hidden = true;
+  room.hidden = false;
+}
+function connect(first) {
+  leave();
+  const socket = new WebSocket(
+    (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/dino",
+  );
+  online = { socket, peerDino: null };
+  const me = online;
+  socket.onopen = () => {
+    send(first);
+  };
+  socket.onerror = () => {
+    if (online === me) roomSay("連不上伺服器，請確認網路", true);
+  };
+  socket.onclose = () => {
+    if (online !== me) return;
+    if (state === "menu") roomSay("連線已中斷", true);
+    else gone("連線中斷");
+  };
+  socket.onmessage = ({ data }) => {
+    if (online !== me) return;
+    let msg;
+    try {
+      msg = JSON.parse(data);
+    } catch {
+      return;
+    }
+    if (msg.type === "room") {
+      me.code = msg.code;
+      roomCode.textContent = msg.code;
+      roomCode.hidden = false;
+      $("joinForm").hidden = true;
+      roomSay(msg.seat === 0 ? "把邀請碼告訴朋友，等待對手加入…" : "已加入，準備開始…");
+    } else if (msg.type === "error") {
+      roomSay(msg.message, true);
+      codeInput.select();
+    } else if (msg.type === "start") {
+      rand = seeded(msg.seed);
+      me.countdownEnd = performance.now() + msg.countdown * 1000;
+      send({ type: "profile", dino: select[0].selectedIndex });
+      mode = 2;
+      start(2);
+      state = "count";
+      $("pause").hidden = true;
+    } else if (msg.type === "profile") {
+      me.peerDino = Number(msg.dino) % dinos.length;
+      if (players[1]) players[1].i = me.peerDino;
+    } else if (msg.type === "input") {
+      const p = players[1];
+      if (!p || !p.alive) return;
+      if (msg.action === "jump" && !p.y) p.v = 890;
+      if (msg.action === "duck") p.motion = true;
+      if (msg.action === "stand") p.motion = false;
+    } else if (msg.type === "snap") {
+      const p = players[1];
+      if (!p) return;
+      if (typeof msg.coins === "number") p.coins = msg.coins;
+      if (typeof msg.time === "number") p.time = msg.time;
+      if (typeof msg.duck === "boolean") p.motion = msg.duck;
+      // Snap only when the local guess drifted, to keep the jump arc smooth.
+      if (typeof msg.y === "number" && Math.abs(msg.y - p.y) > 60) {
+        p.y = msg.y;
+        p.v = msg.v || 0;
+      }
+      if (msg.alive === false) p.alive = false;
+    } else if (msg.type === "over") {
+      const [mine, theirs] = msg.scores;
+      high = Math.max(high, mine);
+      try {
+        localStorage.dinoPixel = high;
+      } catch {}
+      state = "over";
+      $("dialog").hidden = false;
+      $("title").textContent = mine === theirs ? "平手" : mine > theirs ? "你贏了！" : "對手獲勝";
+      $("result").textContent = "你　" + mine + " 分　／　對手　" + theirs + " 分";
+      $("resume").textContent = "再玩一次";
+      $("resume").disabled = false;
+    } else if (msg.type === "rematch_wait") {
+      $("result").textContent = "對手想再玩一次！";
+    } else if (msg.type === "peer_left") {
+      gone("對手已離開");
+    }
+  };
+}
+function gone(reason) {
+  leave();
+  mode = 1;
+  state = "over";
+  $("pause").hidden = true;
+  room.hidden = true;
+  $("dialog").hidden = false;
+  $("title").textContent = reason;
+  $("result").textContent = "回選單後可以重新建立或加入房間";
+  $("resume").textContent = "單人遊戲";
+  $("resume").disabled = false;
+}
+function rematch() {
+  send({ type: "rematch" });
+  $("resume").disabled = true;
+  $("resume").textContent = "等待對手…";
+}
+// Send your runner's state: each change of crouch, plus a snapshot every 100 ms.
+function report() {
+  const p = players[0];
+  if (!p) return;
+  const duck = p.crouch();
+  if (duck !== online.duck) {
+    online.duck = duck;
+    send({ type: "input", action: duck ? "duck" : "stand" });
+  }
+  if (!p.alive && !online.dead) {
+    online.dead = true;
+    send({ type: "dead", score: score(p), coins: p.coins, time: p.time });
+    return;
+  }
+  if (p.alive && t - (online.snapAt ?? -1) >= 0.1) {
+    online.snapAt = t;
+    send({ type: "snap", y: p.y, v: p.v, duck, alive: true, coins: p.coins, time: p.time });
+  }
+}
+function countdown(now) {
+  const left = (online?.countdownEnd ?? now) - now;
+  if (left <= 0) {
+    state = "play";
+    online.duck = online.dead = undefined;
+    online.snapAt = undefined;
+    return;
+  }
+  box(500, 270, 200, 120, ink, 0, gold, 4);
+  text(String(Math.ceil(left / 1000)), 568, 365, 130, gold);
+  box(470, 404, 260, 50, ink, 0, gold, 4);
+  text("金框是你", 520, 440, 30, gold);
+}
+$("host").onclick = () => {
+  openRoom("建立房間", false);
+  roomSay("建立中…");
+  connect({ type: "create" });
+};
+$("join").onclick = () => {
+  openRoom("加入房間", true);
+  roomSay("輸入朋友給你的 4 位數邀請碼");
+  codeInput.value = "";
+  codeInput.focus();
+};
+codeInput.oninput = () => {
+  codeInput.value = codeInput.value.replace(/\D/g, "").slice(0, 4);
+};
+$("joinForm").onsubmit = (e) => {
+  e.preventDefault();
+  if (!/^\d{4}$/.test(codeInput.value)) return roomSay("邀請碼是 4 位數字", true);
+  roomSay("連線中…");
+  connect({ type: "join", code: codeInput.value });
+};
+$("roomCancel").onclick = () => {
+  leave();
+  room.hidden = true;
+  $("menu").hidden = false;
+};
+addEventListener("pagehide", leave);
 let last = performance.now();
 function frame(now) {
   let dt = Math.min(0.1, (now - last) / 1000);
@@ -725,6 +943,7 @@ function frame(now) {
     dt -= 0.01;
   }
   for (let j = 0; j < mode; j++) lane(j);
+  if (state === "count") countdown(now);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

@@ -34,7 +34,25 @@
             </select></label
           >
           <button id="solo">▶　單人遊戲</button
-          ><button id="duo">雙人本機競賽</button>
+          ><button id="duo">雙人本機競賽</button
+          ><button id="host">建立房間</button
+          ><button id="join">加入房間</button>
+        </div>
+        <div id="room" hidden>
+          <h2 id="roomTitle">建立房間</h2>
+          <p id="roomStatus"></p>
+          <strong id="roomCode" hidden></strong>
+          <form id="joinForm" hidden>
+            <input
+              id="codeInput"
+              inputmode="numeric"
+              autocomplete="off"
+              maxlength="4"
+              placeholder="0000"
+              aria-label="邀請碼"
+            /><button>加入</button>
+          </form>
+          <button id="roomCancel">取消</button>
         </div>
         <button id="pause" hidden aria-label="暫停">Ⅱ</button>
         <div id="dialog" hidden>

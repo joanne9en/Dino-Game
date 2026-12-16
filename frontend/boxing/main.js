@@ -3,6 +3,7 @@ import { RemoteMatch } from "./network.js";
 import { draw, createFace, expression, portrait } from "./art.js";
 import { opponentFace, editor } from "./editor.js";
 import { camera } from "./camera.js";
+import { online } from "./online.js";
 
 const $ = (id) => document.getElementById(id);
 const ctx = $("scene").getContext("2d");
@@ -20,6 +21,8 @@ let audio,
   elapsed = 0,
   fall = 0,
   messageTime = 0;
+let connection = null;
+const remote = () => match instanceof RemoteMatch;
 let motionGuard = false,
   keyboardGuard = false,
   pointerGuard = false;
@@ -79,12 +82,20 @@ function receive(event) {
     }
     return;
   }
-  if (event.type === "disconnect") {
+  if (event.type === "rematch_wait") {
+    $("stats").textContent = "對手想再戰一場！";
+    return;
+  }
+  if (event.type === "disconnect" || event.type === "peer_left") {
     pendingFace = null;
     phase = "result";
+    // Detach first so closing the socket does not report a second disconnect.
+    match.dispose?.();
+    connection?.socket.close();
     $("pause").hidden = true;
     $("finish").hidden = false;
-    $("result").textContent = "連線中斷";
+    $("again").disabled = false;
+    $("result").textContent = event.type === "peer_left" ? "對手已離開" : "連線中斷";
     $("stats").textContent = "";
     $("again").textContent = "切換單機對練";
     cue("", 0);
@@ -159,10 +170,12 @@ const openCamera = $("motion").onclick;
 
 // The future room screen can call startMatch with the connected socket
 // and the server's initial snapshot. A local round needs neither.
-export function startMatch(connection) {
+export function startMatch(link) {
   audio ??= new AudioContext();
   audio.resume();
   match.dispose?.();
+  if (connection && connection.socket !== link?.socket) connection.socket.close();
+  connection = link ?? null;
   match = connection
     ? new RemoteMatch(connection.socket, connection.state, receive)
     : new LocalMatch(receive);
@@ -172,9 +185,11 @@ export function startMatch(connection) {
   $("home").hidden = true;
   $("finish").hidden = true;
   $("hud").hidden = false;
-  $("pause").hidden = false;
+  // An online round keeps running on the server, so it cannot be paused.
+  $("pause").hidden = remote();
   $("pause").textContent = "暫停";
   $("again").textContent = "再戰一場";
+  $("again").disabled = false;
   phase = "countdown";
   countdown = 3;
   fall = 0;
@@ -183,7 +198,7 @@ export function startMatch(connection) {
 }
 
 function pause() {
-  if (phase !== "fight" && phase !== "countdown") return;
+  if (remote() || (phase !== "fight" && phase !== "countdown")) return;
   phase = "paused";
   keyboardGuard = pointerGuard = false;
   $("pause").hidden = true;
@@ -195,8 +210,16 @@ function pause() {
 }
 
 $("start").onclick = () => startMatch();
+online((link) => startMatch(link));
 $("pause").onclick = pause;
 $("again").onclick = () => {
+  if (remote() && connection?.socket.readyState === WebSocket.OPEN) {
+    // The server starts the next round once both players ask for it.
+    match.send({ type: "rematch" });
+    $("again").disabled = true;
+    $("again").textContent = "等待對手…";
+    return;
+  }
   if (phase !== "paused") return startMatch();
   phase = "countdown";
   countdown = 3;
@@ -207,6 +230,9 @@ $("again").onclick = () => {
 $("back").onclick = () => {
   phase = "home";
   match.dispose?.();
+  connection?.socket.close();
+  connection = null;
+  $("again").disabled = false;
   match = new LocalMatch(receive);
   resetPortraits();
   $("finish").hidden = true;

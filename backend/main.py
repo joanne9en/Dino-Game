@@ -13,6 +13,8 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from .rooms import router as rooms_router, stats as room_stats
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = ROOT_DIR / "frontend"
 
@@ -74,6 +76,7 @@ def read_pi_metrics() -> dict[str, Any]:
         "ram_total_mb": ram_total_mb,
         "active_ws_clients": active_ws_clients,
         "total_actions_received": total_actions_received,
+        **room_stats(),
         "server_time_ms": int(time.time() * 1000),
     }
 
@@ -150,3 +153,7 @@ async def ws_poc(websocket: WebSocket) -> None:
         pass
     finally:
         active_ws_clients = max(0, active_ws_clients - 1)
+
+
+# Registered after /ws/poc so the fixed path keeps priority over /ws/{game}.
+app.include_router(rooms_router)

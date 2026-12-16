@@ -1,8 +1,33 @@
-import { PoseTracker } from "../js/pose_tracker.js";
+import { PoseTracker, SENSITIVITY } from "../js/pose_tracker.js";
 import { IMPACT } from "./match.js";
+
+// Hands returning to a high guard right after a punch must not raise the
+// guard before the punch lands: a raised guard cancels an unlanded punch,
+// and online the server sees both messages about one impact time apart.
+const GUARD_HOLDOFF_MS = 120;
+
+function savedLevel() {
+  try {
+    const level = localStorage.getItem("boxing-sensitivity");
+    if (level in SENSITIVITY) return level;
+  } catch {
+    /* Storage is optional. */
+  }
+  return "medium";
+}
 
 export function camera(action, guard, enabled) {
   const $ = (id) => document.getElementById(id);
+  const level = $("sensitivity");
+  level.value = savedLevel();
+  level.onchange = () => {
+    tracker?.updateConfig({ sensitivity: SENSITIVITY[level.value] });
+    try {
+      localStorage.setItem("boxing-sensitivity", level.value);
+    } catch {
+      /* Storage is optional. */
+    }
+  };
   const video = document.querySelector("video");
   const dialog = $("setup");
   const status = (message) => {
@@ -75,7 +100,12 @@ export function camera(action, guard, enabled) {
       );
       $("device").value = track.getSettings().deviceId;
       const model = new PoseTracker({
-        config: { quickGuard: true, boxing: true, impactMs: IMPACT * 1000 },
+        config: {
+          quickGuard: true,
+          boxing: true,
+          impactMs: IMPACT * 1000 + GUARD_HOLDOFF_MS,
+          sensitivity: SENSITIVITY[level.value] ?? 1,
+        },
         onStatus: (message) => {
           if (token === generation) status(message);
         },
