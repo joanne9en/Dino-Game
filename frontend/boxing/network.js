@@ -1,3 +1,4 @@
+import { PUNCH_COOLDOWN_MS } from "../js/boxing_motion.js";
 import { PUNCH_DURATION } from "./match.js";
 
 // Supply the open /ws/boxing socket once both players are in the room.
@@ -23,7 +24,7 @@ export class RemoteMatch {
       if (punch === "cancelled" || this.socket.readyState !== 1 || this.state.over ||
           this.lastGuard === "GUARD" || me.exhausted || me.stamina < 10) return;
       this.socket.send(JSON.stringify({ type: "action", action: punch }));
-      this.nextPunchAt = performance.now() + 1000;
+      this.nextPunchAt = performance.now() + PUNCH_COOLDOWN_MS;
     });
     return true;
   }

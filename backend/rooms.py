@@ -29,7 +29,7 @@ TICK = 1 / 30
 # Match frontend/boxing/match.js so both modes feel the same.
 PUNCH_DURATION = 0.4
 IMPACT = 0.16
-PUNCH_COOLDOWN = 1.0
+PUNCH_COOLDOWN = 0.7
 ROUND_SECONDS = 60.0
 
 rooms: dict[str, "Room"] = {}

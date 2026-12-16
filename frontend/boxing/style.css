@@ -366,18 +366,6 @@ video {
   border-radius: 8px;
 }
 
-/* Motion sensitivity in the setup dialog */
-.level {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-  justify-content: center;
-  margin: 0 0 12px;
-}
-.level select {
-  width: auto;
-}
-
 /* The home menu stays visible but inert while the opening plays. */
 #home.leaving {
   pointer-events: none;

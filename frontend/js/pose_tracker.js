@@ -1,4 +1,4 @@
-import { BOXING, BoxingCalibration, BoxingHands, reliable } from "./boxing_motion.js";
+import { BoxingCalibration, BoxingHands } from "./boxing_motion.js";
 /**
  * Pi-Motion Arcade — Shared MediaPipe Pose Tracker & 7-Action Detector
  *
@@ -37,12 +37,7 @@ export const DEFAULT_CONFIG = {
   leanThresh: 0.30, // lateral shoulder shift in shoulder-widths
   noJumpAssist: false, // raise both hands above head to trigger JUMP
   mirrorVideo: true,
-  // Boxing only. 1 keeps the tuned thresholds; larger accepts weaker punches
-  // and a looser guard. The setup dialog maps 低/中/高 to these values.
-  sensitivity: 1,
 };
-
-export const SENSITIVITY = { low: 0.85, medium: 1.15, high: 1.35 };
 
 function angleDeg3D(a, b, c) {
   // Angle at point b formed by vectors ba and bc
@@ -301,16 +296,14 @@ export class PoseTracker {
     const wlm = result.worldLandmarks?.[0] || null;
 
     let telemetry = null;
-    if (lm && wlm) {
+    if (lm && (wlm || this.config.boxing)) {
       if (this.calibrating) {
         this.handleCalibration(lm, wlm, now);
       } else if (this.baseline) {
         telemetry = this.detectActions(lm, wlm, now);
       }
     } else if (this.config.boxing) {
-      this.boxingHands.lost();
-      this.states.GUARD = false;
-      this.guardHoldFrames = 0;
+      this.detectActions(null, null, now);
       if (this.calibrating) this.handleCalibration(null, null, now);
     } else if (this.calibrating) {
       const elapsed = now - this.calibStartMs;
@@ -340,13 +333,11 @@ export class PoseTracker {
 
   handleCalibration(lm, wlm, now) {
     if (this.config.boxing) {
-      const info = this.boxingCalibration.update(lm, wlm, now, angleDeg3D);
+      const info = this.boxingCalibration.update(lm, now);
       if (info.phase === "done") {
         this.baseline = info.baseline;
         this.calibrating = false;
         this.resetFilterState();
-        // The right arm is still extended at the end of calibration.
-        this.boxingHands.R.state = "PUNCHED";
       }
       this.onCalibrationUpdate(info);
       return;
@@ -422,16 +413,18 @@ export class PoseTracker {
   }
 
   detectActions(lm, wlm, now) {
+    if (this.config.boxing) {
+      const pose = this.boxingHands.update(lm, now, this.config.onlinePunchUntil?.());
+      const entered = pose && !this.states[pose];
+      this.states.PUNCH_L = pose === "PUNCH_L";
+      this.states.PUNCH_R = pose === "PUNCH_R";
+      this.states.GUARD = pose === "GUARD";
+      if (entered) this.emitAction(pose, {});
+      return null;
+    }
     const dt = this.prevTs ? Math.max(0.012, (now - this.prevTs) / 1000) : 1 / 30;
     this.prevTs = now;
 
-    if (this.config.boxing && [0, 11, 12, 13, 14, 15, 16].some(i =>
-      !lm[i] || (i !== 0 && !wlm[i]))) {
-      this.boxingHands.lost();
-      this.states.GUARD = false;
-      this.guardHoldFrames = 0;
-      return null;
-    }
     const ls = lm[11];
     const rs = lm[12];
     const lw = lm[15];
@@ -463,7 +456,6 @@ export class PoseTracker {
     const elbowAngleL = angleDeg3D(wlm[11], wlm[13], wlm[15]);
     const elbowAngleR = angleDeg3D(wlm[12], wlm[14], wlm[16]);
 
-    // Boxing needs only the current pose. The other modes use velocity history.
     const analyzeArm = (side, wrist, depth, angle) => {
       const hist = this.armHistory[side];
       // Subtract this frame's shoulder center so a lean doesn't look like a swing.
@@ -472,7 +464,6 @@ export class PoseTracker {
       const x = (wrist.x - rawMidX) * dir / sw;
       const y = (wrist.y - rawShoulderY) / sw;
       const visible = (wrist.visibility ?? 1) > 0.45;
-      if (this.config.boxing) return { depth, angle, y, visible };
       if (!visible) hist.length = 0;
       const sample = { ts: now, depth, angle, x, y };
       if (visible) hist.push(sample);
@@ -522,55 +513,6 @@ export class PoseTracker {
     const lwVis = lw.visibility ?? 1;
     const rwVis = rw.visibility ?? 1;
     const noseY = nose ? nose.y : shoulderY - sw * 0.45;
-    const faceX = nose?.x ?? rawMidX;
-    const leftDir = this.baseline.leftDir;
-    const faceOffset = (wrist, dir) => (wrist.x - faceX) * dir / sw;
-
-    // Hands on the crown: the wrists sit near the temples and the elbows
-    // flare out beyond the shoulders. Use the visible bend in the image
-    // rather than estimated Z angles when both forearms point inward.
-    // Keep the existing guard sensitivity independent of the reach thresholds.
-    const ease = this.config.boxing ? (this.config.sensitivity ?? 1) : 1;
-    const guardEase = Math.max(0, (ease - 1) * 0.25);
-    const onCrown = (wrist, elbow, dir) => {
-      const margin = this.states.GUARD ? 0.08 : guardEase;
-      const side = faceOffset(wrist, dir);
-      const height = (noseY - wrist.y) / sw;
-      return (elbow.visibility ?? 1) > 0.45 &&
-        side >= -0.08 - margin && side <= 0.48 + margin &&
-        height >= 0.02 - margin && height <= 0.78 + margin &&
-        elbow.y <= rawShoulderY + (0.06 + margin) * sw &&
-        faceOffset(elbow, dir) >= 0.65 - margin &&
-        (elbow.x - wrist.x) * dir >= (0.26 - margin) * sw;
-    };
-    const crownGuard = this.config.boxing && lwVis > 0.45 && rwVis > 0.45 &&
-      onCrown(lw, lm[13], leftDir) && onCrown(rw, lm[14], -leftDir);
-
-    // The fist can cover the eyes while the wrist is still just below the nose.
-    // Only the original, tight forehead pose can preempt a punch. In the wider
-    // band, let the calibrated reach check run before accepting guard.
-    const coversHead = (wrist, elbow, dir, tight) => {
-      const margin = this.states.GUARD ? 0.08 : guardEase;
-      // Keep the lower edge tight: fists resting at the chin must drop the
-      // guard, and must not raise it. Only a small hysteresis applies there.
-      const low = this.states.GUARD ? 0.04 : 0;
-      const side = faceOffset(wrist, dir);
-      const height = (noseY - wrist.y) / sw;
-      return side >= (tight ? 0.02 : -0.04) - margin &&
-        side <= (tight ? 0.42 : 0.52) + margin &&
-        height >= (tight ? 0.08 : -0.12) - low &&
-        height <= (tight ? 0.62 : 0.76) + margin &&
-        elbow.y - wrist.y >= ((tight ? 0.25 : 0.18) - margin) * sw &&
-        Math.abs(elbow.x - wrist.x) <= ((tight ? 0.45 : 0.55) + margin) * sw;
-    };
-    const bothCover = (tight) =>
-      coversHead(lw, lm[13], leftDir, tight) && coversHead(rw, lm[14], -leftDir, tight);
-    const headGuard = this.config.boxing && lwVis > 0.45 && rwVis > 0.45 &&
-      Math.max(armL.angle, armR.angle) < (this.states.GUARD ? 142 : 130 + guardEase * 60) &&
-      bothCover(false);
-    const foreheadGuard = headGuard && bothCover(true);
-
-    // Only non-boxing consumers (motion diagnostics and dino) use legacy gestures.
     const checkPunch = (side, wrist, arm, other) => {
       const key = side === "L" ? "PUNCH_L" : "PUNCH_R";
       const targetAngle = this.config.punchAngle ?? 130;
@@ -621,24 +563,8 @@ export class PoseTracker {
       }
     };
 
-    if (this.config.boxing) {
-      const threshold = ease === SENSITIVITY.low ? BOXING.threshold.low :
-        ease === SENSITIVITY.high ? BOXING.threshold.high : BOXING.threshold.medium;
-      armL.visible = reliable(lm, wlm, 11);
-      armR.visible = reliable(lm, wlm, 12);
-      this.boxingHands.update({ L: armL, R: armR }, this.baseline.arms, now, threshold,
-        crownGuard || foreheadGuard, (side, arm) => {
-          const key = "PUNCH_" + side;
-          this.latchUntil[key] = now + 280;
-          this.guardBlockUntil = now + (this.config.impactMs ?? 90);
-          this.emitAction(key, { angle: arm.angle, depth: arm.depth,
-            angleRatio: arm.angleRatio, depthRatio: arm.depthRatio });
-        }, this.config.onlinePunchUntil?.());
-      for (const key of ["PUNCH_L", "PUNCH_R"]) this.states[key] = now < this.latchUntil[key];
-    } else {
-      checkPunch("L", lw, armL, armR);
-      checkPunch("R", rw, armR, armL);
-    }
+    checkPunch("L", lw, armL, armR);
+    checkPunch("R", rw, armR, armL);
     const punching = this.states.PUNCH_L || this.states.PUNCH_R;
 
     // 3. Keep established dodges. Brief torso rotation during a punch and
@@ -709,20 +635,13 @@ export class PoseTracker {
     const prevGuard = this.states.GUARD;
 
     const visOk = lwVis > 0.45 && rwVis > 0.45;
-    // Boxing can guard as soon as the hands actually return. The longer
-    // punch indicator is still used for jump and lean suppression.
-    // Defer ambiguous cheek guard entry while confirming a jab. A clear
-    // forehead/crown guard already consumed the reach before this point.
-    const pendingJab = this.config.boxing && !prevGuard &&
-      (this.boxingHands.L.frames > 0 || this.boxingHands.R.frames > 0);
-    const punchBlocking = pendingJab || now < this.guardBlockUntil || (!this.config.quickGuard && punching);
+    const punchBlocking = now < this.guardBlockUntil || (!this.config.quickGuard && punching);
 
     if (punchBlocking || !visOk) {
       this.guardHoldFrames = 0;
       this.states.GUARD = false;
     } else if (!prevGuard) {
-      // Strong two-hand guards can enter immediately in the boxing game.
-      const inEnterBand = this.config.boxing ? headGuard :
+      const inEnterBand =
         lw.y >= noseY - 0.35 * sw &&
         lw.y <= shoulderY + 0.68 * sw &&
         rw.y >= noseY - 0.35 * sw &&
@@ -731,9 +650,9 @@ export class PoseTracker {
         Math.abs(rw.x - midX) <= 0.75 * sw;
       const elbowsEnter = armL.angle < 130 && armR.angle < 130;
 
-      if (crownGuard || (inEnterBand && handsDist <= 1.20 && elbowsEnter)) {
+      if (inEnterBand && handsDist <= 1.20 && elbowsEnter) {
         this.guardHoldFrames += 1;
-        const clearGuard = crownGuard || (handsDist <= 0.85 && armL.angle < 115 && armR.angle < 115);
+        const clearGuard = handsDist <= 0.85 && armL.angle < 115 && armR.angle < 115;
         const requiredFrames = this.config.quickGuard ? (clearGuard ? 1 : 2) : 3;
         if (this.guardHoldFrames >= requiredFrames) {
           this.states.GUARD = true;
@@ -751,7 +670,7 @@ export class PoseTracker {
       }
     } else {
       // Wider EXIT thresholds (hysteresis) so holding guard stays rock-solid
-      const inStayBand = this.config.boxing ? headGuard :
+      const inStayBand =
         lw.y >= noseY - 0.48 * sw &&
         lw.y <= shoulderY + 0.82 * sw &&
         rw.y >= noseY - 0.48 * sw &&
@@ -760,7 +679,7 @@ export class PoseTracker {
         Math.abs(rw.x - midX) <= 0.92 * sw;
       const elbowsStay = armL.angle < 142 && armR.angle < 142;
 
-      if (!crownGuard && (!inStayBand || handsDist > 1.48 || !elbowsStay)) {
+      if (!inStayBand || handsDist > 1.48 || !elbowsStay) {
         this.guardHoldFrames = 0;
         this.states.GUARD = false;
       }
@@ -798,7 +717,7 @@ export class PoseTracker {
     ctx.clearRect(0, 0, w, h);
 
     // Draw baseline reference crosshair when calibrated
-    if (this.baseline) {
+    if (this.baseline && !this.config.boxing) {
       const bx = this.baseline.midX * w;
       const by = this.baseline.shoulderY * h;
       ctx.save();

@@ -18,10 +18,10 @@ class OnlinePunchTest(unittest.TestCase):
         self.assertEqual([p["thrown"] for p in match.players], [1, 1])
         match.act(0, "GUARD")
         match.act(0, "IDLE")
-        clock.return_value = 10.999
+        clock.return_value = 10.699
         match.act(0, "PUNCH_R")
         self.assertEqual(match.players[0]["thrown"], 1)
-        clock.return_value = 11
+        clock.return_value = 10.7
         match.act(0, "PUNCH_R")
         self.assertEqual(match.players[0]["thrown"], 2)
         match.tick(.5)
