@@ -6,6 +6,7 @@ import json
 import socket
 import time
 from collections import deque
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
@@ -14,11 +15,19 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from .rooms import router as rooms_router, stats as room_stats
+from . import records
 
 ROOT_DIR = Path(__file__).resolve().parent.parent
 FRONTEND_DIR = ROOT_DIR / "frontend"
 
-app = FastAPI(title="Pi-Motion Arcade", version="0.1.0")
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    records.initialize()
+    yield
+
+
+app = FastAPI(title="Pi-Motion Arcade", version="0.1.0", lifespan=lifespan)
+app.include_router(records.router)
 
 # In Compose, Nginx serves the frontend and the API image contains only backend/.
 for folder in ("arcade", "boxing", "js"):

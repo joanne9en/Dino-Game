@@ -686,13 +686,13 @@ function lane(index) {
       c.fillText(p.offer > t ? "待復活" : "出局", p.offer > t ? 204 : 216, y - 31);
     }
     effects(p, y, k);
-    const tag = online ? (index ? "對手" : "你") : "P" + (index + 1);
+    const tag = p.name;
     box(20, 16, 303, 51, ink, 25, online && !index ? gold : cream);
     const tagColor = online && !index ? gold : cream;
-    c.font = "bold 22px system-ui";
+    c.font = tag.length > 2 ? "bold 19px system-ui" : "bold 22px system-ui";
     c.fillStyle = tagColor;
-    c.fillText(tag, 38, 50);
-    text(String(score(p)).padStart(5, "0"), 103, 51, 26, tagColor);
+    c.fillText(tag, 32, 50, 91);
+    text(String(score(p)).padStart(5, "0"), 133, 51, 26, tagColor);
     if (online && !p.alive && !p.offer && index === 0 && (players[1]?.alive || players[1]?.offer))
       text("等待對手完賽…", 470, y - 120, 34, ink);
     at(229, 42, 0.65, () => coin(0, 0));
@@ -725,7 +725,9 @@ function lane(index) {
   c.restore();
 }
 const controls = $("controls").textContent, rules = $("rules").textContent;
+let saveSolo;
 function start(n) {
+  saveSolo = n === 1 ? window.Arcade?.soloRound() : null;
   $("podium").hidden = true;
   $("controls").textContent = online ? "金框是你　↑ 跳躍　↓ 蹲下" : controls;
   $("rules").textContent = n === 2 ? "先比存活時間（0.1 秒） · 同時出局比金幣" : rules;
@@ -736,6 +738,8 @@ function start(n) {
   obstacleIndex = 0;
   items = [];
   players = Array.from({ length: n }, (_, j) => ({
+    name: online?.names?.[j] || (j === 0 ? window.Arcade?.player().name : null)
+      || (online ? (j ? "對手" : "你") : "P" + (j + 1)),
     i: online && j ? (online.peerDino ?? 1) : select[j].selectedIndex,
     remote: Boolean(online && j),
     nextDrop: 5,
@@ -908,10 +912,22 @@ function end() {
     localStorage.dinoPixel = high;
   } catch {}
   if (mode === 2) {
-    podium(players.map(p => ({ticks: Math.floor(p.time * 10), coins: earned(p), bonus: p.bonus})), ["P1", "P2"]);
+    podium(players.map(p => ({ticks: Math.floor(p.time * 10), coins: earned(p), bonus: p.bonus})), players.map(p => p.name));
   } else {
     $("title").textContent = "遊戲結束";
     $("result").textContent = scores[0] + " 分　·　" + "收集 " + earned(players[0]) + " 枚金幣";
+    const round = saveSolo, p = players[0];
+    if (round) {
+      const line = $("result").textContent;
+      $("result").textContent += "　·　儲存中…";
+      round({ticks: Math.floor(p.time * 10), coins: earned(p), bonus: p.bonus, revived: p.revived})
+        .catch(() => Arcade.message("error"))
+        .then(message => {
+          if (round === saveSolo && state === "over") $("result").textContent = line + "　·　" + message;
+        });
+    } else {
+      $("result").textContent += "　·　訪客不計榜";
+    }
   }
   $("resume").textContent = "再玩一次";
 }
@@ -1094,7 +1110,7 @@ function connect(first) {
   online = { socket, peerDino: null };
   const me = online;
   socket.onopen = () => {
-    send(first);
+    send({...first, token: Arcade.player().token});
   };
   socket.onerror = () => {
     if (online === me) roomSay("連不上伺服器，請確認網路", true);
@@ -1128,6 +1144,7 @@ function connect(first) {
       roomSay(msg.message, true);
       codeInput.select();
     } else if (msg.type === "start") {
+      me.names = msg.names;
       rand = seeded(msg.seed);
       me.countdownEnd = performance.now() + msg.countdown * 1000;
       send({ type: "profile", dino: select[0].selectedIndex });
@@ -1188,7 +1205,8 @@ function connect(first) {
       $("dialog").hidden = false;
       $("title").textContent = mine === theirs ? "平手" : mine > theirs ? "你贏了！" : "對手獲勝";
       $("result").textContent = "你　" + mine + " 分　／　對手　" + theirs + " 分";
-      if (msg.results) podium(msg.results, ["你", "對手"]);
+      if (msg.results) podium(msg.results, players.map(p => p.name));
+      if (msg.record) $("result").textContent += "　·　" + Arcade.message(msg.record);
       $("resume").textContent = "再玩一次";
       $("resume").disabled = false;
     } else if (msg.type === "rematch_wait") {
@@ -1229,7 +1247,7 @@ function report() {
   }
   if (!p.alive && !p.offer && !online.dead) {
     online.dead = true;
-    send({ type: "dead", score: score(p), coins: earned(p), bonus: p.bonus, time: p.time });
+    send({ type: "dead", score: score(p), coins: earned(p), bonus: p.bonus, time: p.time, revived: p.revived });
     return;
   }
   if ((p.alive || p.offer) && t - (online.snapAt ?? -1) >= 0.1) {

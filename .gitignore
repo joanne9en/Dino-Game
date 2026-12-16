@@ -11,6 +11,7 @@ __pycache__/
 *.log
 server.pid
 *.db
+*.db-*
 *.sqlite
 *.sqlite3
 

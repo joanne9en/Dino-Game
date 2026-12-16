@@ -4,11 +4,29 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" href="data:," />
   <title>Pixel Boxing · Pi-Motion Arcade</title>
-  <link rel="stylesheet" href="./boxing/style.css" />
+  <link rel="stylesheet" href="./boxing/style.css?v=4" />
+  <!-- Pin the entire module graph, including imports shared by the editor and HUD. -->
+  <script type="importmap">
+    {
+      "imports": {
+        "./boxing/main.js": "./boxing/main.js?v=4",
+        "./boxing/art.js": "./boxing/art.js?v=4",
+        "./boxing/portrait.js": "./boxing/portrait.js?v=4",
+        "./boxing/editor.js": "./boxing/editor.js?v=4",
+        "./boxing/online.js": "./boxing/online.js?v=4",
+        "./boxing/network.js": "./boxing/network.js?v=4",
+        "./boxing/match.js": "./boxing/match.js?v=4",
+        "./boxing/camera.js": "./boxing/camera.js?v=4",
+        "./js/boxing_motion.js": "./js/boxing_motion.js?v=4",
+        "./js/pose_tracker.js": "./js/pose_tracker.js?v=4"
+      }
+    }
+  </script>
   <main>
     <header>
       <strong><a href="/">← 遊戲大廳</a></strong
-      ><button id="sound">音效 開</button
+      ><span id="identity" hidden><canvas id="avatar"></canvas><span id="nickname"></span></span>
+      <button id="sound" disabled>音效 開</button
       ><button id="pause" hidden>暫停</button>
     </header>
     <section id="ring">
@@ -18,7 +36,7 @@
         height="540"
         aria-label="第一人稱拳擊擂台"
       ></canvas>
-      <div id="hud">
+      <div id="hud" hidden>
         <div>
           <canvas id="mine"></canvas><b id="name">KAI</b
           ><meter max="100" value="100"></meter
@@ -33,12 +51,16 @@
       </div>
       <span id="guard-state" hidden></span>
       <output id="cue"></output>
-      <div id="home">
+      <div id="boot">
+        <p id="boot-status" role="status">正在載入拳擊擂台…</p>
+        <button id="retry" class="primary" hidden>重新載入</button>
+      </div>
+      <div id="home" hidden>
         <h1>PIXEL<br /><span>BOXING</span></h1>
         <button class="primary" id="start">▶　開始對練</button>
         <button id="host">建立房間</button>
         <button id="join">加入房間</button>
-        <button id="edit">幫對手畫臉</button>
+        <button id="edit">畫我的臉</button>
         <button id="motion">體感設定</button>
       </div>
       <div id="finish" hidden>
@@ -48,7 +70,7 @@
         ><button id="back">回主選單</button>
       </div>
     </section>
-    <footer>
+    <footer inert>
       <button data-key="a"><kbd>A</kbd> 左拳</button
       ><button data-key="s"><kbd>S</kbd> 按住格擋</button
       ><button data-key="d"><kbd>D</kbd> 右拳</button
@@ -56,7 +78,8 @@
     </footer>
   </main>
   <dialog id="studio">
-    <h2>幫對手畫臉</h2>
+    <h2>畫我的臉</h2>
+    <p id="studio-note">儲存後，線上對手和查看排行榜、戰績的人都能看到你的頭像。</p>
     <div class="columns">
       <div>
         <canvas id="pad" width="32" height="32"></canvas>
@@ -82,7 +105,12 @@
       <button id="erase">橡皮擦</button><button id="undo">復原</button
       ><button id="clear">清除</button><button id="random">隨機表情</button>
     </div>
-    <button class="primary" id="save">套用到對手</button>
+    <p role="status" id="save-status"></p>
+    <div class="tools">
+      <button id="legacy" hidden>載入舊畫作</button>
+      <button id="cancel-edit">取消</button>
+      <button class="primary" id="save">儲存我的角色</button>
+    </div>
   </dialog>
   <dialog id="room">
     <h2 id="room-title">建立房間</h2>
@@ -114,5 +142,28 @@
     ><button id="keyboard">使用鍵盤</button>
     <button class="primary" id="ready" disabled>啟用體感</button>
   </dialog>
-  <script type="module" src="./boxing/main.js"></script>
+  <script src="/arcade/player.js?v=4"></script>
+  <script type="module">
+    const retry = document.getElementById("retry");
+    const status = document.getElementById("boot-status");
+    retry.onclick = () => location.reload();
+    const slow = setTimeout(() => {
+      status.textContent = "載入時間較長，可以繼續等候或重新載入。";
+      retry.hidden = false;
+    }, 8000);
+    try {
+      await import("./boxing/main.js");
+      document.getElementById("boot").hidden = true;
+      document.getElementById("identity").hidden = false;
+      document.getElementById("home").hidden = false;
+      document.getElementById("sound").disabled = false;
+      document.querySelector("footer").inert = false;
+    } catch (error) {
+      console.error("Boxing startup failed", error);
+      status.textContent = "拳擊遊戲載入失敗，請重新載入或回到遊戲大廳。";
+      retry.hidden = false;
+    } finally {
+      clearTimeout(slow);
+    }
+  </script>
 </html>

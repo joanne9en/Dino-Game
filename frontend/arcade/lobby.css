@@ -93,6 +93,23 @@ footer a {
   background: #20183b;
 }
 footer a:is(:hover, :focus-visible) { border-color: #ffcd53; color: #ffcd53; }
+.actions { display:flex; justify-content:center; gap:10px; flex-wrap:wrap; margin-bottom:28px; }
+button, .actions a, input {
+  font:inherit; color:inherit; padding:9px 16px;
+  background:#251c45; border:2px solid #927cbf;
+}
+button, .actions a { cursor:pointer; box-shadow:0 4px #100a22; }
+button:hover, .actions a:hover, #edit { color:#68ebcc; border-color:#68ebcc; }
+button:disabled { opacity:.55; cursor:default; }
+button[type=submit], .actions [aria-current=page], button[aria-pressed=true] {
+  background:#ffcd53; color:#20183b; border-color:#ffdf99;
+}
+dialog { width:min(420px, 92vw); color:inherit; background:#251c45; border:4px solid #68ebcc; padding:24px; }
+dialog::backdrop { background:#100a22cc; }
+dialog p { color:#ded6f6; line-height:1.7; }
+dialog input { width:100%; margin-top:18px; background:#100a22; }
+dialog [role=status] { color:#ffadb2; min-height:30px; }
+dialog .actions { margin:0; justify-content:flex-start; }
 @media (max-width: 700px) {
   main { width: min(89vw, 460px); padding: 28px 0; }
   nav { grid-template-columns: 1fr; gap: 30px; }

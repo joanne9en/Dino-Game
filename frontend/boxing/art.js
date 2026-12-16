@@ -1,49 +1,11 @@
 import { IMPACT, PUNCH_DURATION } from "./match.js";
 
-const [ring, boxer, gloves] = await Promise.all(
-  ["ring", "jim", "gloves"].map(async (name) => {
-    const image = new Image();
-    image.src = new URL(name + ".png", import.meta.url);
-    await image.decode();
-    return image;
-  }),
-);
+import { boxer, drawHead, drawFace, loadSprite, portrait as headPortrait } from "./portrait.js";
+export { createFace, expression } from "./portrait.js";
 
-export const createFace = () => {
-  const face = document.createElement("canvas");
-  face.width = face.height = 32;
-  return face;
-};
-
-export function expression(canvas, style = 0) {
-  const ctx = canvas.getContext("2d");
-  ctx.clearRect(0, 0, 32, 32);
-  ctx.fillStyle = "#190f2a";
-  for (const x of [5, 21]) {
-    ctx.fillRect(x, 10, 5, 7);
-    for (let i = 0; i < 4; i++)
-      ctx.fillRect(x - 2 + i * 2, 4 + (x === 5 ? i : 3 - i), 3, 2);
-  }
-  if (style === 1) {
-    ctx.fillRect(0, 8, 32, 3);
-    ctx.fillRect(1, 9, 13, 9);
-    ctx.fillRect(18, 9, 13, 9);
-  }
-  ctx.fillRect(10, 22, 12, style === 2 ? 2 : 5);
-  if (style === 3) ctx.fillRect(19, 8, 10, 11);
-  ctx.fillStyle = "#fff8dc";
-  for (const x of [6, 22]) ctx.fillRect(x, 11, 2, 2);
-  if (style !== 2) ctx.fillRect(11, 22, 10, 2);
-}
+const [ring, gloves] = await Promise.all([loadSprite("ring.png"), loadSprite("gloves.png")]);
 
 const uniforms = { KAI: 105, LEO: -95, NOVA: 168, REX: -115, YUKI: 76, ZED: 42 };
-const heads = new Map();
-await Promise.all(["NOVA", "REX", "YUKI", "ZED"].map(async name => {
-  const head = new Image();
-  head.src = new URL(name + ".svg", import.meta.url);
-  await head.decode();
-  heads.set(name, head);
-}));
 
 // Precompose the outfit once so the game never filters a full sprite per frame.
 const outfits = new Map([["JIM", boxer]]);
@@ -62,15 +24,7 @@ function outfit(name) {
   ctx.filter = "hue-rotate(" + uniforms[name] + "deg)";
   ctx.drawImage(boxer, 0, 0);
   ctx.restore();
-  if (heads.has(name)) {
-    ctx.clearRect(390, 0, 420, 410);
-    ctx.drawImage(heads.get(name), 333, 4, 534, 434);
-  } else {
-    ctx.fillStyle = name === "KAI" ? "#235cff" : "#ff9c29";
-    ctx.fillRect(451, 123, 296, 40);
-    ctx.fillStyle = "#fff1be";
-    ctx.fillRect(570, 129, 60, 26);
-  }
+  drawHead(ctx, name);
   outfits.set(name, image);
   return image;
 }
@@ -78,8 +32,7 @@ function outfit(name) {
 function body(ctx, face, name) {
   ctx.save();
   ctx.drawImage(outfit(name), 0, 0);
-  ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(face, 494, 170, 212, 212);
+  drawFace(ctx, face);
   ctx.restore();
 }
 
@@ -222,16 +175,16 @@ function strikeArm(ctx, side, reach, y, size) {
 }
 
 export function portrait(canvas, face, name, preview = false) {
-  canvas.width = preview ? 240 : 120;
-  canvas.height = preview ? 225 : 120;
+  if (!preview) return headPortrait(canvas, face, name);
+  canvas.width = 240;
+  canvas.height = 225;
   const ctx = canvas.getContext("2d");
   ctx.translate(canvas.width / 2, 0);
-  ctx.scale(preview ? 0.34 : 0.28, preview ? 0.34 : 0.28);
+  ctx.scale(0.34, 0.34);
   ctx.translate(-600, 0);
   body(ctx, face, name);
-  if (preview)
-    for (const side of [-1, 1])
-      glove(ctx, side, 600 + side * 320, 327, 260, false);
+  for (const side of [-1, 1])
+    glove(ctx, side, 600 + side * 320, 327, 260, false);
 }
 
 // The blue sprite ends just below the wrist wrap. Draw the forearm in

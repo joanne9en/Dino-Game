@@ -25,7 +25,7 @@ export function online(onStart) {
       (location.protocol === "https:" ? "wss://" : "ws://") + location.host + "/ws/boxing",
     );
     socket = ws;
-    ws.onopen = () => ws.send(JSON.stringify(first));
+    ws.onopen = () => ws.send(JSON.stringify({...first, token: Arcade.player().token}));
     ws.onerror = () => {
       if (socket === ws) status("連不上伺服器，請確認網路", true);
     };
@@ -51,7 +51,7 @@ export function online(onStart) {
       } else if (msg.type === "start") {
         playing = true;
         if (dialog.open) dialog.close();
-        onStart({ socket: ws, state: msg.state });
+        onStart({ socket: ws, state: msg.state, names: msg.names });
       }
     });
   }

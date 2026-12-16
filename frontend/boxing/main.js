@@ -1,7 +1,7 @@
 import { LocalMatch, advancePunch } from "./match.js";
 import { RemoteMatch } from "./network.js";
 import { draw, createFace, expression, portrait } from "./art.js";
-import { opponentFace, editor } from "./editor.js";
+import { myFace, editor } from "./editor.js";
 import { camera } from "./camera.js";
 import { online } from "./online.js";
 
@@ -9,7 +9,7 @@ const $ = (id) => document.getElementById(id);
 const ctx = $("scene").getContext("2d");
 const meters = document.querySelectorAll("meter");
 const guardState = $("guard-state");
-const myFace = createFace();
+const opponentFace = createFace();
 let pendingFace;
 let phase = "home",
   profile,
@@ -53,8 +53,7 @@ function cue(text, seconds, banner = false) {
   messageTime = seconds;
 }
 
-// Leaving the home screen for a CPU round: the opponent on the home screen
-// throws one punch, then the start banner shows before the round.
+// The player's preview throws one punch before switching to the CPU round.
 const INTRO_SWINGS = [[0.4, "PUNCH_L"]];
 const INTRO_WINDUP = 0.3;
 const INTRO_BANNER = 0.95;
@@ -97,29 +96,31 @@ function playIntro(dt) {
 
 function showRival(character) {
   rival = character;
-  $("rival").textContent = rival + (match instanceof LocalMatch ? " · CPU" : "");
+  $("rival").textContent = remote() ? connection.names?.[1] || rival : rival + " · CPU";
   portrait($("other"), opponentFace, rival);
 }
 
 function resetPortraits() {
   pendingFace = null;
-  expression(myFace);
-  $("name").textContent = profile.character;
+  expression(opponentFace);
+  const name = connection?.names?.[0] || Arcade.player().name || profile.character;
+  $("name").textContent = $("nickname").textContent = name;
+  portrait($("avatar"), myFace, profile.character);
   portrait($("mine"), myFace, profile.character);
-  showRival(profile.cpu ?? "JIM");
+  showRival(remote() ? "JIM" : profile.cpu ?? "JIM");
 }
 
-// The peer paints us. Only the latest image from this round can update our HUD.
+// The peer's drawing belongs on their fighter and their side of the HUD.
 function receiveFace(png) {
   if (typeof png !== "string" || !png.startsWith("data:image/png;base64,")) return;
   const image = new Image();
   pendingFace = image;
   image.onload = () => {
     if (pendingFace !== image || image.width !== 32 || image.height !== 32) return;
-    const front = myFace.getContext("2d");
+    const front = opponentFace.getContext("2d");
     front.clearRect(0, 0, 32, 32);
     front.drawImage(image, 0, 0);
-    portrait($("mine"), myFace, profile.character);
+    portrait($("other"), opponentFace, rival);
   };
   image.src = png;
 }
@@ -176,7 +177,7 @@ function receive(event) {
       "　命中 " +
       me.landed +
       "　格擋 " +
-      me.blocks;
+      me.blocks + (event.record ? "　·　" + Arcade.message(event.record) : "");
   }
 }
 
@@ -231,11 +232,14 @@ export function startMatch(link) {
     ? new RemoteMatch(connection.socket, connection.state, receive)
     : new LocalMatch(receive);
   resetPortraits();
-  match.send({ type: "character", character: profile.character });
-  match.send({ type: "face_texture", png: opponentFace.toDataURL() });
+  if (remote()) {
+    match.send({ type: "character", character: profile.character });
+    match.send({ type: "face_texture", png: myFace.toDataURL() });
+  }
   $("home").hidden = true;
   $("finish").hidden = true;
   $("hud").hidden = false;
+  $("identity").hidden = true;
   // An online round keeps running on the server, so it cannot be paused.
   $("pause").hidden = remote();
   $("pause").textContent = "暫停";
@@ -290,6 +294,7 @@ $("back").onclick = () => {
   $("finish").hidden = true;
   $("home").hidden = false;
   $("hud").hidden = true;
+  $("identity").hidden = false;
   cue("", 0);
 };
 $("sound").onclick = () => {
@@ -399,7 +404,10 @@ function render(now) {
     meters[index * 2 + 1].value = player.stamina;
   });
   const home = phase === "home" || phase === "leaving";
-  draw(ctx, state, opponentFace, elapsed, home, fall, rival);
+  draw(ctx, state, home ? myFace : opponentFace, elapsed, home, fall,
+    home ? profile.character : rival);
   renderId = requestAnimationFrame(render);
 }
-let renderId = requestAnimationFrame(render);
+// Report first-frame failures to the loader before exposing the menu.
+let renderId;
+render(previous);

@@ -18,6 +18,8 @@ from typing import Any
 
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
+from . import records
+
 router = APIRouter()
 
 GAMES = ("boxing", "dino")
@@ -146,11 +148,12 @@ class Room:
         self.game = game
         self.code = code
         self.seats: list[WebSocket | None] = [None, None]
+        self.players: list[str | None] = [None, None]
+        self.names: list[str | None] = [None, None]
         self.started = False
         self.rematch: set[int] = set()
         self.match: BoxingMatch | None = None
         self.loop: asyncio.Task[None] | None = None
-        self.dino_scores: list[int | None] = [None, None]
         self.ready: set[int] = set()
         self.results: list[dict[str, int]] = [{}, {}]
         self.created = time.time()
@@ -174,16 +177,17 @@ class Room:
         if self.game == "boxing":
             self.match = BoxingMatch()
             for seat in (0, 1):
-                await self.send(seat, {"type": "start", "countdown": COUNTDOWN, "state": self.match.view(seat)})
+                await self.send(seat, {"type": "start", "countdown": COUNTDOWN, "state": self.match.view(seat),
+                                       "names": [self.names[seat], self.names[1-seat]]})
             self.stop_loop()
             self.loop = asyncio.create_task(self.run_boxing())
         else:
             self.ready.clear()
             self.results = [{}, {}]
-            self.dino_scores = [None, None]
             seed = secrets.randbelow(2**31 - 1) + 1
             for seat in (0, 1):
-                await self.send(seat, {"type": "start", "countdown": COUNTDOWN, "seed": seed})
+                await self.send(seat, {"type": "start", "countdown": COUNTDOWN, "seed": seed,
+                                       "names": [self.names[seat], self.names[1-seat]]})
 
     async def run_boxing(self) -> None:
         match = self.match
@@ -205,8 +209,12 @@ class Room:
                     })
                 await self.send(seat, {"type": "state", "state": match.view(seat)})
         if self.match is match and match.over:
+            stats = [dict(ticks=round((ROUND_SECONDS - match.remaining) * 10),
+                          hp=p["hp"], thrown=p["thrown"], landed=p["landed"], blocks=p["blocks"])
+                     for p in match.players]
+            saved = await records.finish("boxing", tuple(self.players), stats)
             for seat in (0, 1):
-                await self.send(seat, {"type": "game_over", "state": match.view(seat)})
+                await self.send(seat, {"type": "game_over", "state": match.view(seat), "record": saved})
             self.started = False
 
     def stop_loop(self) -> None:
@@ -257,7 +265,7 @@ class Room:
             relay = {k: v for k, v in msg.items() if k in ("type", "action", "y", "v", "duck", "alive", "coins", "time", "dino", "delay", "buff", "bonus")}
             await self.send(peer, relay)
         elif kind == "dead" and self.started:
-            if self.dino_scores[seat] is not None:
+            if self.results[seat]:
                 return
             elapsed, coins = msg.get("time"), msg.get("coins")
             if not (type(elapsed) in (int, float) and 0 <= elapsed <= 86400
@@ -267,23 +275,34 @@ class Room:
             if type(bonus) is not int or not 0 <= bonus <= coins:
                 bonus = 0
             ticks = int(elapsed * 10)
-            self.results[seat] = {"ticks": ticks, "coins": coins}
-            if bonus:
-                self.results[seat]["bonus"] = bonus
-            score = ticks + (coins + bonus) * 10
-            self.dino_scores[seat] = score
+            results = self.results
+            revived = msg.get("revived") is True and coins >= 52
+            results[seat] = records.runner(ticks, coins, bonus, revived)
+            # Only the second finisher writes and broadcasts, even if sends interleave.
+            complete = all(results)
+            if complete:
+                saved = await records.finish("online", tuple(self.players), results)
+                if self.results is not results:
+                    return
             await self.send(peer, {"type": "snap", "alive": False, "bonus": bonus, "coins": coins, "time": msg.get("time")})
-            if all(s is not None for s in self.dino_scores):
+            if complete and self.results is results:
                 self.started = False
+                podium = [{"ticks": r["ticks"], "coins": r["coins"]} for r in results]
+                for i, r in enumerate(results):
+                    if r["bonus"]:
+                        podium[i]["bonus"] = r["bonus"]
                 for s in (0, 1):
                     await self.send(s, {
                         "type": "over",
-                        "scores": [self.dino_scores[s], self.dino_scores[1 - s]],
-                        "results": [self.results[s], self.results[1 - s]],
+                        "record": saved,
+                        "scores": [results[s]["score"], results[1 - s]["score"]],
+                        "results": [podium[s], podium[1 - s]],
                     })
 
     async def leave(self, seat: int) -> None:
         self.seats[seat] = None
+        self.players[seat] = None
+        self.names[seat] = None
         self.ready.clear()
         self.rematch.clear()
         self.results = [{}, {}]
@@ -338,6 +357,9 @@ async def play(websocket: WebSocket, game: str) -> None:
 
             if room is None:
                 kind = msg.get("type")
+                if kind in ("create", "join"):
+                    key = records.player_id(msg.get("token"))
+                    name = await asyncio.to_thread(records.nickname, key) if key else None
                 if kind == "create":
                     code = new_code()
                     if code is None:
@@ -347,6 +369,7 @@ async def play(websocket: WebSocket, game: str) -> None:
                     rooms[code] = room
                     seat = 0
                     room.seats[0] = websocket
+                    room.players[0], room.names[0] = key, name
                     await reply({"type": "room", "code": code, "seat": 0})
                 elif kind == "join":
                     code = str(msg.get("code", ""))
@@ -360,6 +383,7 @@ async def play(websocket: WebSocket, game: str) -> None:
                     else:
                         room, seat = target, 1
                         room.seats[1] = websocket
+                        room.players[1], room.names[1] = key, name
                         await reply({"type": "room", "code": code, "seat": 1})
                         await room.send(0, {"type": "peer_joined"})
                         if game == "boxing":

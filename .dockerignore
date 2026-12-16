@@ -3,4 +3,5 @@
 backend/*
 !backend/main.py
 !backend/rooms.py
+!backend/records.py
 !backend/requirements.txt

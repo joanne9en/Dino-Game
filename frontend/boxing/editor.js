@@ -1,4 +1,5 @@
 import { createFace, expression, portrait } from "./art.js";
+import { restoreFace } from "./portrait.js";
 
 const $ = (id) => document.getElementById(id);
 const pad = $("pad");
@@ -17,26 +18,32 @@ const palette = [
 const history = [];
 let color;
 let last;
-export const opponentFace = createFace();
-expression(opponentFace);
+export const myFace = createFace();
+expression(myFace);
+const {token} = Arcade.player();
+const guestKey = "boxing-guest-v2";
 let profile = { character: "KAI", cpu: "JIM" };
+let legacy;
 try {
-  const saved = JSON.parse(localStorage.getItem("boxing-profile"));
+  legacy = JSON.parse(localStorage.getItem("boxing-profile"));
+  if (legacy) {
+    profile.character = legacy.character ?? "KAI";
+    profile.cpu = legacy.cpu ?? "JIM";
+    $("legacy").hidden = !legacy.png;
+  }
+} catch {}
+try {
+  const saved = token ? await Arcade.api("me/boxer") : JSON.parse(localStorage.getItem(guestKey));
   if (saved) {
-    const image = new Image();
-    image.src = saved.png;
-    await image.decode();
-    const ctx = opponentFace.getContext("2d");
-    ctx.clearRect(0, 0, 32, 32);
-    ctx.drawImage(image, 0, 0);
+    restoreFace(myFace, saved.rgba);
     profile = saved;
   }
 } catch {
-  /* Storage is optional in private browsing. */
+  $("save-status").textContent = "未能載入角色，請重新整理後再試。";
 }
 
 function preview() {
-  portrait($("preview"), pad, $("cpu").value, true);
+  portrait($("preview"), pad, $("character").value, true);
 }
 
 function select(button, value) {
@@ -54,8 +61,22 @@ for (const value of palette) {
   $("colors").append(button);
 }
 $("erase").onclick = () => select($("erase"), null);
-$("cpu").onchange = preview;
+$("character").onchange = preview;
 $("cpu").innerHTML = $("character").innerHTML;
+$("legacy").onclick = async () => {
+  const image = new Image();
+  if (!legacy.png?.startsWith("data:image/png;base64,")) return;
+  image.src = legacy.png;
+  try {
+    await image.decode();
+    remember();
+    brush.clearRect(0, 0, 32, 32);
+    brush.drawImage(image, 0, 0, 32, 32);
+    preview();
+  } catch {
+    $("save-status").textContent = "無法載入舊畫作";
+  }
+};
 
 function remember() {
   history.push(brush.getImageData(0, 0, 32, 32));
@@ -103,28 +124,45 @@ $("random").onclick = () => {
 
 export function editor(update) {
   update(profile);
+  if (!token) $("studio-note").textContent = "訪客的畫作只保留在這個瀏覽器。到大廳設定暱稱就能存入資料庫。";
+  $("cancel-edit").onclick = () => $("studio").close();
   $("edit").onclick = () => {
     history.length = 0;
     $("character").value = profile.character;
     $("cpu").value = profile.cpu ?? "JIM";
     $("colors").firstChild.click();
     brush.clearRect(0, 0, 32, 32);
-    brush.drawImage(opponentFace, 0, 0);
+    brush.drawImage(myFace, 0, 0);
     preview();
     $("studio").showModal();
   };
-  $("save").onclick = () => {
-    const ctx = opponentFace.getContext("2d");
-    ctx.clearRect(0, 0, 32, 32);
-    ctx.drawImage(pad, 0, 0);
-    profile = {
+  $("save").onclick = async () => {
+    if (token !== Arcade.player().token) {
+      $("save-status").textContent = "玩家已變更，請重新整理頁面。";
+      return;
+    }
+    const pixels = brush.getImageData(0, 0, 32, 32);
+    const next = {
       character: $("character").value,
       cpu: $("cpu").value,
-      png: opponentFace.toDataURL(),
+      rgba: btoa(String.fromCharCode(...pixels.data)),
     };
+    $("studio").inert = true;
+    $("studio").oncancel = e => e.preventDefault();
+    $("save-status").textContent = "儲存中…";
     try {
-      localStorage.setItem("boxing-profile", JSON.stringify(profile));
-    } catch {}
+      if (token) await Arcade.api("me/boxer", "PUT", next, token);
+      else localStorage.setItem(guestKey, JSON.stringify(next));
+    } catch (e) {
+      $("save-status").textContent = "儲存失敗，請重試。" + (token ? e.message : "");
+      return;
+    } finally {
+      $("studio").inert = false;
+      $("studio").oncancel = null;
+    }
+    $("save-status").textContent = "";
+    myFace.getContext("2d").putImageData(pixels, 0, 0);
+    profile = next;
     update(profile);
     $("studio").close();
   };

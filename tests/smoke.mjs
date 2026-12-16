@@ -14,7 +14,7 @@ async function get(path) {
 
 test("lobby opens each page and each page links back", async () => {
   const lobby = await (await get("/")).text();
-  for (const path of ["/boxing.html", "/js/dino/index.html", "/motion.html"]) {
+  for (const path of ["/boxing.html", "/js/dino/index.html", "/motion.html", "/arcade/records.html"]) {
     assert.ok(lobby.includes(`href="${path}"`), path);
     const page = await (await get(path)).text();
     assert.match(page, /href="\/"/, path);
@@ -24,6 +24,9 @@ test("lobby opens each page and each page links back", async () => {
 test("game assets load from their public paths", async () => {
   const paths = [
     "/arcade/lobby.css", "/arcade/boxing.webp", "/arcade/dino.webp",
+    "/arcade/lobby.js", "/arcade/player.js", "/arcade/records.css", "/arcade/records.js",
+    "/boxing/portrait.js", "/boxing/art.js", "/boxing/editor.js", "/boxing/network.js", "/boxing/match.js",
+    "/boxing/jim.png", "/boxing/gloves.png", "/boxing/NOVA.svg", "/boxing/REX.svg", "/boxing/YUKI.svg", "/boxing/ZED.svg",
     "/js/boxing_motion.js", "/boxing/main.js", "/boxing/ring.png", "/boxing/camera.js", "/boxing/online.js",
     "/js/dino/style.css", "/js/dino/pixel.ttf", "/js/dino/js/game.js",
     "/js/dino/js/motion.js", "/js/pose_tracker.js",

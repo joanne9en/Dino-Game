@@ -3,7 +3,7 @@ import { PUNCH_DURATION } from "./match.js";
 
 // Supply the open /ws/boxing socket once both players are in the room.
 // The server sends state.players in [self, opponent] order, using match.js units.
-// Relay character and face_texture to the peer only. The PNG depicts the recipient.
+// Relay character and face_texture to the peer only. The PNG depicts the sender.
 // Transport ownership (connection, reconnection and closing) stays with the lobby.
 export class RemoteMatch {
   nextPunchAt = 0;

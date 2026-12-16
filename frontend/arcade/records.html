@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>排行榜 · Pi-Motion Arcade</title>
+  <link rel="icon" href="data:," />
+  <link rel="stylesheet" href="/arcade/lobby.css" />
+  <link rel="stylesheet" href="/arcade/records.css" />
+</head>
+<body>
+  <main>
+    <div class="top">
+      <a href="/">← 遊戲大廳</a>
+      <a id="player" href="/#profile">設定暱稱</a>
+    </div>
+    <div class="actions views">
+      <a href="#board" id="board">排行榜</a>
+      <a href="#me" id="me">我的戰績</a>
+    </div>
+    <section>
+      <div class="banner">
+        <div class="actions" id="games" aria-label="遊戲模式" role="group">
+          <button data-mode="boxing">拳擊線上</button>
+          <button data-mode="solo">恐龍單人</button>
+          <button data-mode="online">恐龍線上</button>
+        </div>
+        <h1></h1>
+      </div>
+      <div class="actions" id="sort" aria-label="排名方式" role="group">
+        <button data-by="time">最長生存</button>
+        <button data-by="score">最高分</button>
+      </div>
+      <p id="rule"></p>
+      <div id="summary"></div>
+      <p id="notice" role="status"></p>
+      <div class="scroll"><table></table></div>
+      <div class="actions" id="pages">
+        <button id="prev">上一頁</button>
+        <span id="range"></span>
+        <button id="next">下一頁</button>
+      </div>
+    </section>
+    <footer><a id="play" href="/boxing.html">前往遊戲 →</a></footer>
+  </main>
+  <script src="/arcade/player.js"></script>
+  <script src="/arcade/records.js"></script>
+</body>
+</html>

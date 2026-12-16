@@ -13,6 +13,11 @@
         <h1>PI-MOTION <span>ARCADE</span></h1>
         <p>選擇遊戲</p>
       </header>
+      <div class="actions">
+        <button id="edit" title="編輯玩家暱稱">＋ 設定暱稱</button>
+        <a href="/arcade/records.html">排行榜</a>
+        <a href="/arcade/records.html#me">我的戰績</a>
+      </div>
       <nav aria-label="選擇遊戲">
         <a class="game boxing" href="/boxing.html">
           <img src="/arcade/boxing.webp" alt="" />
@@ -42,5 +47,19 @@
         </a>
       </footer>
     </main>
+    <dialog aria-labelledby="profile-title">
+      <form>
+        <h2 id="profile-title">玩家暱稱</h2>
+        <p>暱稱會顯示在排行榜。使用同一個瀏覽器就能累積戰績，改名也會保留紀錄。</p>
+        <input aria-label="玩家暱稱" placeholder="輸入暱稱，最多 16 字" maxlength="16" required autofocus />
+        <p role="status"></p>
+        <div class="actions">
+          <button type="submit">儲存暱稱</button>
+          <button type="button" id="guest">取消</button>
+        </div>
+      </form>
+    </dialog>
+    <script src="/arcade/player.js"></script>
+    <script src="/arcade/lobby.js"></script>
   </body>
 </html>

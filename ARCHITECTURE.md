@@ -37,7 +37,7 @@
 
 | 歷屆學長姐專案（時間） | 他們做了什麼 | 他們的極限 / 遺憾 | 本組的突破與差異化 |
 | :--- | :--- | :--- | :--- |
-| **[real-time-fight](https://github.com/NCNU-OpenSource/real-time-fight)** *(2025-12)* | Pi 3B + 2D 對打 + MoveNet + LED 燈條 | README 坦承體感招式做不出來，**最後退化成「用手腕摸螢幕格子」**；2D 畫面；Linux 深度僅有 SSH | 實作真正 **像素風第一人稱拳擊**（出拳/防禦/左右閃避）＋ **獨家「手繪對手臉部貼圖」** |
+| **[real-time-fight](https://github.com/NCNU-OpenSource/real-time-fight)** *(2025-12)* | Pi 3B + 2D 對打 + MoveNet + LED 燈條 | README 坦承體感招式做不出來，**最後退化成「用手腕摸螢幕格子」**；2D 畫面；Linux 深度僅有 SSH | 實作真正 **像素風第一人稱拳擊**（出拳/防禦/左右閃避）＋ **玩家自繪臉部貼圖** |
 | **[2026-health-exercise](https://github.com/NCNU-OpenSource/2026-health-exercise)** *(2025-12)* | 瀏覽器 MediaPipe + 2D Canvas 多人健康操 | 租用 **AWS EC2 雲端主機**，非樹莓派邊緣硬體；2D 平面畫面 | 在 **904MB 老舊 Pi 3B** 上透過算力分離＋Tailscale Zero-Trust＋ARM 監控撐起 **像素風多人即時對戰** |
 | **[BobyGamer](https://github.com/NCNU-OpenSource/BobyGamer)** *(2025-01)* | Python MediaPipe + `PyAutoGUI` 模擬鍵盤玩單機網頁遊戲 | 需在本機裝複雜 Python 環境、**只能單人玩**、與 Linux/樹莓派關聯弱 | 透過 Tailscale 連線，在瀏覽器中**跨網段多人同場競技**，並深度結合 Linux 維運與網路架構 |
 | **[DinoGame.py](https://github.com/NCNU-OpenSource/DinoGame.py)** *(2024-01)* | Pi 3 + Pygame 2D 單機恐龍 + 實體按鍵 | 原本想做 3D（Ursina）但在 Pi 上安裝失敗，**被迫退回 2D 單機按鍵** | 透過瀏覽器實現 **像素風「雙人恐龍大逃殺」**（同 Seed 賽道並排奔跑） |
@@ -85,7 +85,7 @@ flowchart LR
 ### 遊戲 A：像素風第一人稱體感拳擊（主打款）
 * **視角與美術**：採用像素風角色與拳擊場景。第一人稱視角可看到對手正面與自己下方的兩隻拳套。
 * **獨家創意 — 自訂手繪臉部貼圖**：
-  * 進房前提供 HTML5 Canvas 小畫板（選色、筆刷、橡皮擦），畫完轉成 5–15 KB PNG DataURL 經 WebSocket 傳給對手，在對手端顯示於玩家頭像上。
+  * 玩家用 Canvas 畫自己的臉。已取名的玩家透過 `/api/me/boxer` 讀寫 SQLite，保存最新的 32×32 RGBA 像素、自選角色與 CPU 角色。開局時伺服器依座位送出雙方暱稱，玩家端透過 WebSocket 交換角色與 PNG 貼圖。自己的畫作會出現在自己的頭像，以及對方畫面中的拳手與頭像。
 * **4 個高區分度核心動作（不硬拆勾拳/上勾拳，避免 2D 鏡頭誤判）**：
   1. **左拳（`PUNCH_L`）/ 右拳（`PUNCH_R`）**：單側手腕高於同側肩膀時出拳，低於同側肩膀時收拳。體感左右拳共用 0.5 秒冷卻，冷卻期間的抬手不會補發。連線端與伺服器也限制每位玩家每 0.7 秒最多出一拳。
   2. **格擋（`GUARD`）**：雙手腕都高於各自肩膀時立即格擋，每秒消耗 8 點體力。每次成功格擋免傷並額外消耗 30 點體力，耗盡時立即解除格擋。放下一手即解除，另一手需先收回再抬起才能出拳。
