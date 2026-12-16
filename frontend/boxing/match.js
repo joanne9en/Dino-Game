@@ -1,5 +1,6 @@
 export const PUNCH_DURATION = 0.4;
 export const IMPACT = 0.16;
+const BLOCK_COST = 30;
 const INPUT_BUFFER = 0.1;
 
 export function advancePunch(player, dt) {
@@ -27,6 +28,14 @@ export function fighter() {
     landed: 0,
     blocks: 0,
   };
+}
+
+function drainGuard(player, cost) {
+  player.stamina = Math.max(0, player.stamina - cost);
+  if (!player.stamina) {
+    player.guard = false;
+    player.exhausted = true;
+  }
 }
 
 export class LocalMatch {
@@ -80,15 +89,17 @@ export class LocalMatch {
   hit(index) {
     const attacker = this.state.players[index];
     const target = this.state.players[1 - index];
-    if (target.guard) {
+    const blocked = target.guard;
+    if (blocked) {
+      drainGuard(target, BLOCK_COST);
       target.block = 0.23;
       target.blocks++;
     } else {
+      target.hp = Math.max(0, target.hp - 10);
       target.hurt = 0.25;
       attacker.landed++;
     }
-    target.hp = Math.max(0, target.hp - (target.guard ? 3 : 10));
-    this.onEvent({ type: "hit", attacker: index, blocked: target.guard });
+    this.onEvent({ type: "hit", attacker: index, blocked });
   }
 
   opponent(dt) {
@@ -97,7 +108,7 @@ export class LocalMatch {
       cpu.windup = Math.max(0, cpu.windup - dt);
       if (!cpu.windup) this.act(1, Math.random() < 0.5 ? "PUNCH_L" : "PUNCH_R");
     }
-    if (cpu.guard && (this.guardTime -= dt) <= 0) this.act(1, "IDLE");
+    if ((cpu.guard || cpu.exhausted) && (this.guardTime -= dt) <= 0) this.act(1, "IDLE");
     this.nextMove -= dt;
     if (this.nextMove > 0) return;
     this.nextMove = 1.1 + Math.random() * 1.1;
@@ -123,12 +134,8 @@ export class LocalMatch {
           if (state.players[1 - index].hp > 0) this.act(index, swing.next);
         }
       } else if (player.guard) {
-        player.stamina = Math.max(0, player.stamina - dt * 8);
-        if (!player.stamina) {
-          player.guard = false;
-          player.exhausted = true;
-        }
-      } else player.stamina = Math.min(100, player.stamina + dt * 15);
+        drainGuard(player, dt * 8);
+      } else if (!player.block) player.stamina = Math.min(100, player.stamina + dt * 15);
     });
     state.remaining -= dt;
     state.over = !state.remaining || state.players.some((p) => !p.hp);

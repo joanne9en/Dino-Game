@@ -29,7 +29,8 @@ TICK = 1 / 30
 # Match frontend/boxing/match.js so both modes feel the same.
 PUNCH_DURATION = 0.4
 IMPACT = 0.16
-PUNCH_COOLDOWN = 0.7
+PUNCH_COOLDOWN = 0.5
+BLOCK_COST = 30
 ROUND_SECONDS = 60.0
 
 rooms: dict[str, "Room"] = {}
@@ -41,6 +42,13 @@ def fighter() -> dict[str, Any]:
         "punch": None, "windup": 0, "hurt": 0.0, "block": 0.0,
         "thrown": 0, "landed": 0, "blocks": 0,
     }
+
+
+def drain_guard(player: dict[str, Any], cost: float) -> None:
+    player["stamina"] = max(0.0, player["stamina"] - cost)
+    if not player["stamina"]:
+        player["guard"] = False
+        player["exhausted"] = True
 
 
 class BoxingMatch:
@@ -82,14 +90,16 @@ class BoxingMatch:
     def hit(self, index: int) -> None:
         attacker = self.players[index]
         target = self.players[1 - index]
-        if target["guard"]:
+        blocked = target["guard"]
+        if blocked:
+            drain_guard(target, BLOCK_COST)
             target["block"] = 0.23
             target["blocks"] += 1
         else:
+            target["hp"] = max(0, target["hp"] - 10)
             target["hurt"] = 0.25
             attacker["landed"] += 1
-        target["hp"] = max(0, target["hp"] - (3 if target["guard"] else 10))
-        self.events.append({"type": "hit", "attacker": index, "blocked": target["guard"]})
+        self.events.append({"type": "hit", "attacker": index, "blocked": blocked})
 
     def tick(self, dt: float) -> None:
         if self.over:
@@ -107,11 +117,8 @@ class BoxingMatch:
                 if punch["elapsed"] >= PUNCH_DURATION:
                     player["punch"] = None
             elif player["guard"]:
-                player["stamina"] = max(0.0, player["stamina"] - dt * 8)
-                if not player["stamina"]:
-                    player["guard"] = False
-                    player["exhausted"] = True
-            else:
+                drain_guard(player, dt * 8)
+            elif not player["block"]:
                 player["stamina"] = min(100.0, player["stamina"] + dt * 15)
         self.remaining = max(0.0, self.remaining - dt)
         self.over = self.remaining <= 0 or any(p["hp"] <= 0 for p in self.players)

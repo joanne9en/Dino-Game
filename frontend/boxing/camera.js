@@ -91,7 +91,7 @@ export function camera(action, guard, enabled, onlinePunchUntil) {
           $("calibrate").disabled = false;
           status(
             info.phase === "done"
-              ? "校準完成！單手腕高於同側肩膀就出拳，放低收拳。左右拳共用 0.7 秒冷卻。雙手腕都高於肩膀就格擋，骨架會變黃。"
+              ? "校準完成！單手腕高於同側肩膀就出拳，放低收拳。左右拳共用 0.5 秒冷卻。雙手腕都高於肩膀就格擋，每擋一拳扣 30 點體力，不扣血。"
               : info.message,
           );
         },

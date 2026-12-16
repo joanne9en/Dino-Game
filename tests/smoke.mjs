@@ -114,6 +114,7 @@ test("two players meet with a four-digit code and the server referees boxing", a
     const state = await host.next("state"); // first tick after the countdown
     assert.ok(state.state.remaining <= 60);
     host.send({ type: "action", action: "PUNCH_L" });
+    host.send({ type: "action", action: "PUNCH_R" }); // Too early, must never replay.
     assert.deepEqual(await guest.next("hit"), { type: "hit", attacker: 1, blocked: false });
     host.send({ type: "action", action: "GUARD" });
     // Wait for the server to apply the guard before the other player punches.
@@ -130,13 +131,13 @@ test("two players meet with a four-digit code and the server referees boxing", a
     assert.deepEqual(await host.next("hit"), { type: "hit", attacker: 0, blocked: false });
     assert.deepEqual(await host.next("hit"), { type: "hit", attacker: 1, blocked: true });
     const afterBlock = await waitForState(host, p => p[0].blocks === 1);
-    assert.equal(afterBlock[0].hp, 97);
+    assert.equal(afterBlock[0].hp, 100);
+    assert.ok(afterBlock[0].stamina <= players[1].stamina - 30);
     host.send({ type: "action", action: "IDLE" });
-    host.send({ type: "action", action: "PUNCH_R" });
-    // Wait beyond the original cooldown. An early request must never replay.
-    const ready = await waitForState(host, p => p[0].stamina === 100 && !p[0].guard);
+    // Network round trips may already exceed the 500 ms cooldown.
+    await new Promise(resolve => setTimeout(resolve, 550));
+    const ready = await waitForState(host, p => !p[0].guard && p[0].stamina > afterBlock[0].stamina);
     assert.equal(ready[0].thrown, 1);
-    await new Promise(resolve => setTimeout(resolve, 1100));
     host.send({ type: "action", action: "PUNCH_R" });
     const next = await waitForState(host, p => p[0].thrown === 2);
     assert.equal(next[0].punch.action, "PUNCH_R");

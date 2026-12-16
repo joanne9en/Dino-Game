@@ -1,4 +1,4 @@
-export const PUNCH_COOLDOWN_MS = 700;
+export const PUNCH_COOLDOWN_MS = 500;
 export const READY_PROMPT = "請讓雙肩與雙手腕入鏡，雙手腕放在各自肩膀下方";
 
 function wristHeights(lm) {

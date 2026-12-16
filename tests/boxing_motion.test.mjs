@@ -70,14 +70,14 @@ test("guard is immediate even mid-punch and lowering one wrist does not punch", 
   assert.deepEqual(events, ["GUARD", "PUNCH_L", "GUARD"]);
 });
 
-test("both hands share 700 ms and an early raise is never replayed", () => {
+test("both hands share 500 ms and an early raise is never replayed", () => {
   const { frame, events } = fixture();
   frame(0, .4);
-  frame(699, .6, .3);
-  frame(700, .6, .3);
-  frame(710);
-  frame(720, .6, .3);
-  frame(1420, .4);
+  frame(499, .6, .3);
+  frame(500, .6, .3);
+  frame(510);
+  frame(520, .6, .3);
+  frame(1020, .4);
   assert.deepEqual(events, ["PUNCH_L", "PUNCH_R", "PUNCH_L"]);
 });
 
