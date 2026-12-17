@@ -45,7 +45,7 @@ Tailscale Serve 的私人 443 供獲授權的裝置使用。只有 8443 啟用 F
 | 網頁 | GET 或 HEAD 請求 `/`、`/index.html`、`/boxing.html`、`/js/dino/index.html`、`/arcade/records.html` | 大廳、遊戲、排行榜與戰績 |
 | 靜態檔 | GET 或 HEAD，限 `arcade`、`boxing`、`js`、`js/dino`、`js/dino/js` 下符合檔名規則的 CSS、JS、WebP、PNG、SVG、TTF | 新增目錄或副檔名時要同步測試 |
 | 玩家 | `PUT /api/player`、`GET /api/me`、`GET` 或 `PUT /api/me/boxer` | 設定暱稱、查個人戰績、讀寫角色 |
-| 排名 | `GET /api/leaderboard`、`POST /api/dino/solo` | 查榜與回報恐龍單人結果 |
+| 排名 | `GET /api/leaderboard`、`POST /api/dino/solo` | 查榜、恐龍單人開局與分段驗證 |
 | 遊戲 | `/ws/boxing`、`/ws/dino` | GET 升級為 WebSocket，檢查 Origin 與 HTTPS 主機及埠號相符 |
 
 - 公開代理限制請求本文為 64 KiB。全站 API 和 WebSocket 握手共用每秒 12 次、突發額度 24。靜態請求每秒 60 次、突發額度 100。遊戲 WebSocket 合計上限 24 條。此上限由兩款遊戲共用。
@@ -80,7 +80,9 @@ Tailscale Serve 的私人 443 供獲授權的裝置使用。只有 8443 啟用 F
 
 - 瀏覽器本地執行跳躍、蹲下與碰撞，支援 150 毫秒起跳緩衝。雙方依相同種子產生障礙物，獨立抽取道具。每人每局可用 52 枚金幣復活一次。
 - 伺服器轉送 `input`、`snap`、`profile`。雙方都送出 `dead` 後，以存活時間的十分之一秒數比較，再比實際收集金幣數，仍相同則平手。結果以 `over` 回傳。
-- 排行榜分數為 `ticks + (coins + bonus) × 10`。復活花費不會扣掉累計收集量。伺服器檢查回報值並計算成績，未逐幀重算玩家的移動與碰撞。
+- 排行榜分數為 `ticks + (coins + bonus) × 10`。復活花費不會扣掉累計收集量。單人和線上模式都由 [dino.py](backend/dino.py) 重算存活時間、碰撞、金幣、道具與復活。線上對手的即時畫面仍使用轉送的狀態，結算只採用重算結果。
+- 單人開局以 `POST /api/dino/solo` 送出 `{"action":"start"}`，取得綁定玩家的 `round_id`、賽道和道具種子。同一身分只保留最新單人局，最長 24 小時，後端重啟會失效。線上對戰由房間發出共用賽道種子及各自的道具種子。
+- 前後端固定每步 10 毫秒。每 1,000 步傳一段操作，結束時傳最後一段。單人使用同一 POST 路徑及 `round_id`、`frame`、`inputs`、`final`，線上使用 `replay` 和 `dead` 訊息。伺服器核對時間、操作順序及出局狀態，拒絕直接提交分數。驗證可確認對局符合遊戲規則，無法辨認操作者是否為真人。
 
 ## 6. 監控與故障排查
 
