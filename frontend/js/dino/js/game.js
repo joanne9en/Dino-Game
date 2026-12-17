@@ -475,9 +475,9 @@ const powers = {
   double: ["雙倍", "#ffc056", 5, ["0001110","1001001","0100001","0010010","0100100","1001000","0001111"]],
 };
 let obstacleIndex = 0;
-function nextPower() {
+function nextPower(random = Math.random) {
   const keys = Object.keys(powers).filter(key => mode === 2 || key !== "fog");
-  return keys[Math.floor(Math.random() * keys.length)];
+  return keys[Math.floor(random() * keys.length)];
 }
 // Pickups are per runner. Never advance the shared obstacle RNG here.
 function updateDrop(p, j, distance) {
@@ -489,8 +489,9 @@ function updateDrop(p, j, distance) {
   if (t + 1e-9 >= p.nextDrop) {
     const x = [1000, 835, 1150, 680].find(pos =>
       items.every(item => Math.abs(item.x + p.delay - pos) > 155));
-    p.drop = {key: nextPower(), x: x ?? 960};
-    p.nextDrop += 5 + Math.random() * 5;
+    const random = p.dropRandom ?? Math.random;
+    p.drop = {key: nextPower(random), x: x ?? 960};
+    p.nextDrop += 5 + random() * 5;
   }
   if (p.alive && p.drop && Math.abs(p.drop.x - 240) < 55 && p.y < 128) {
     collect(p, j, p.drop.key);
@@ -725,9 +726,31 @@ function lane(index) {
   c.restore();
 }
 const controls = $("controls").textContent, rules = $("rules").textContent;
-let saveSolo;
-function start(n) {
-  saveSolo = n === 1 ? window.Arcade?.soloRound() : null;
+let saveSolo, replay, remainder = 0;
+function beginSolo(request) {
+  if (!request) return start(1);
+  state = "menu";
+  $("menu").hidden = true;
+  $("dialog").hidden = false;
+  $("title").textContent = "準備賽道中…";
+  $("result").textContent = "正在連線計分";
+  $("resume").disabled = true;
+  saveSolo = request;
+  request.then(round => {
+    if (request !== saveSolo) return;
+    $("resume").disabled = false;
+    start(1, round);
+  });
+}
+function requestSolo() {
+  return window.Arcade?.player().token ? Arcade.soloRound().catch(() => null) : null;
+}
+function start(n, round = null) {
+  if (round) rand = seeded(round.seed);
+  else if (replay) rand = Math.random;
+  saveSolo = n === 1 ? round : null;
+  remainder = 0;
+  replay = round ? {frame: 0, inputs: [], duck: false, revived: false} : null;
   $("podium").hidden = true;
   $("controls").textContent = online ? "金框是你　↑ 跳躍　↓ 蹲下" : controls;
   $("rules").textContent = n === 2 ? "先比存活時間（0.1 秒） · 同時出局比金幣" : rules;
@@ -742,6 +765,7 @@ function start(n) {
       || (online ? (j ? "對手" : "你") : "P" + (j + 1)),
     i: online && j ? (online.peerDino ?? 1) : select[j].selectedIndex,
     remote: Boolean(online && j),
+    dropRandom: round && !j ? seeded(round.drop_seed) : null,
     nextDrop: 5,
     drop: null,
     offer: 0,
@@ -808,7 +832,7 @@ const BANNER_AT = 0.85;
 const LEAVE_END = 1.95;
 function leaveMenu(n) {
   if (state !== "menu" || leaving) return;
-  leaving = { n, t: 0 };
+  leaving = { n, t: 0, request: n === 1 ? requestSolo() : null };
   $("menu").classList.add("leaving");
 }
 function menuHop() {
@@ -820,10 +844,11 @@ function leaveStep(dt) {
   if (!leaving) return;
   leaving.t += dt;
   if (leaving.t < LEAVE_END) return;
-  const { n } = leaving;
+  const { n, request } = leaving;
   leaving = null;
   $("menu").classList.remove("leaving");
-  start(n);
+  if (n === 1) beginSolo(request);
+  else start(n);
 }
 function leaveBanner() {
   if (!leaving || leaving.t < BANNER_AT) return;
@@ -844,9 +869,13 @@ $("duo").onclick = () => leaveMenu(2);
 $("pause").onclick = pause;
 $("resume").onclick = () => {
   if (online) return rematch();
-  state === "pause" ? pause() : start(mode);
+  if (state === "pause") pause();
+  else if (mode === 1) beginSolo(requestSolo());
+  else start(mode);
 };
 $("home").onclick = () => {
+  saveSolo = replay = null;
+  $("resume").disabled = false;
   leave();
   $("controls").textContent = controls;
   $("rules").textContent = rules;
@@ -916,17 +945,19 @@ function end() {
   } else {
     $("title").textContent = "遊戲結束";
     $("result").textContent = scores[0] + " 分　·　" + "收集 " + earned(players[0]) + " 枚金幣";
-    const round = saveSolo, p = players[0];
+    const round = saveSolo;
     if (round) {
       const line = $("result").textContent;
       $("result").textContent += "　·　儲存中…";
-      round({ticks: Math.floor(p.time * 10), coins: earned(p), bonus: p.bonus, revived: p.revived})
-        .catch(() => Arcade.message("error"))
-        .then(message => {
-          if (round === saveSolo && state === "over") $("result").textContent = line + "　·　" + message;
-        });
+      round.submit({...takeBlock(), final: true}).then(result => {
+        if (round !== saveSolo || state !== "over") return;
+        $("result").textContent = result
+          ? result.score + " 分　·　" + Arcade.message("saved")
+          : line + "　·　計分驗證或連線失敗，未計榜";
+      });
     } else {
-      $("result").textContent += "　·　訪客不計榜";
+      $("result").textContent += window.Arcade?.player().token
+        ? "　·　計分服務未連線，未計榜" : "　·　訪客不計榜";
     }
   }
   $("resume").textContent = "再玩一次";
@@ -957,7 +988,24 @@ function drawLevel(p) {
     text("LEVEL UP!", 531, 110, 26, level.color);
   }
 }
+// Log effective controls only. A buffered jump takes effect on the step after landing.
+function logControls(p) {
+  const duck = Boolean(p.motion || p.key), jump = p.v === 890;
+  const revive = p.revived && !replay.revived;
+  if (duck !== replay.duck || jump || revive) {
+    replay.inputs.push(replay.frame * 8 + Number(duck) + 2 * jump + 4 * revive);
+    replay.duck = duck;
+    replay.revived = p.revived;
+  }
+  replay.frame++;
+}
+function takeBlock() {
+  const inputs = replay.inputs;
+  replay.inputs = [];
+  return {frame: replay.frame, inputs};
+}
 function step(dt) {
+  if (replay && !online?.dead) logControls(players[0]);
   const v = speedAt(t),
     k = mode === 1 ? 1 : 0.64;
   t += dt;
@@ -1051,6 +1099,10 @@ function step(dt) {
       }
     }
   });
+  if (replay && !online?.dead && replay.frame % 1000 === 0 && (players[0].alive || players[0].offer)) {
+    if (online) send({type: "replay", ...takeBlock()});
+    else saveSolo.submit({...takeBlock(), final: false});
+  }
   if (online) report();
   if (players.every((p) => !p.alive && !p.offer)) end();
 }
@@ -1145,13 +1197,14 @@ function connect(first) {
       codeInput.select();
     } else if (msg.type === "start") {
       me.names = msg.names;
-      rand = seeded(msg.seed);
       me.countdownEnd = performance.now() + msg.countdown * 1000;
       send({ type: "profile", dino: select[0].selectedIndex });
       mode = 2;
-      start(2);
+      start(2, msg);
       state = "count";
       $("pause").hidden = true;
+    } else if (msg.type === "invalid_race") {
+      gone("對局驗證失敗，請重新整理");
     } else if (msg.type === "profile") {
       me.peerDino = Number(msg.dino) % dinos.length;
       if (players[1]) players[1].i = me.peerDino;
@@ -1247,7 +1300,7 @@ function report() {
   }
   if (!p.alive && !p.offer && !online.dead) {
     online.dead = true;
-    send({ type: "dead", score: score(p), coins: earned(p), bonus: p.bonus, time: p.time, revived: p.revived });
+    send({ type: "dead", ...takeBlock() });
     return;
   }
   if ((p.alive || p.offer) && t - (online.snapAt ?? -1) >= 0.1) {
@@ -1307,9 +1360,10 @@ function frame(now) {
   if (state !== "pause") clock += dt;
   if (state === "menu") d += dt * 36;
   leaveStep(dt);
-  while (state === "play" && dt > 0) {
-    step(Math.min(dt, 0.01));
-    dt -= 0.01;
+  if (state === "play") remainder += dt;
+  while (state === "play" && remainder >= 0.01) {
+    step(0.01);
+    remainder -= 0.01;
   }
   for (let j = 0; j < mode; j++) lane(j);
   if (state === "count") countdown(now);

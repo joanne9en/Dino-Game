@@ -45,13 +45,19 @@ window.Arcade = (() => {
     return "戰績未儲存，請確認連線與暱稱";
   }
 
-  function soloRound() {
+  async function soloRound() {
     const {token} = player();
     if (!token) return null;
-    const round_id = randomHex(16);
-    return async stats => {
-      await api("dino/solo", "POST", {round_id, ...stats}, token);
-      return message("saved");
+    const {round_id, seed, drop_seed} = await api("dino/solo", "POST", {action: "start"}, token);
+    let pending = Promise.resolve(true);
+    return {
+      seed, drop_seed,
+      submit(block) {
+        // A slow request must not let the final block overtake an earlier one.
+        pending = pending.then(ok => ok && api("dino/solo", "POST", {round_id, ...block}, token))
+          .catch(() => null);
+        return pending;
+      }
     };
   }
   return {player, api, register, message, soloRound};

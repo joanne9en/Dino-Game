@@ -11,11 +11,14 @@ import time
 import unicodedata
 from contextlib import closing
 from pathlib import Path
+from threading import Lock
 from typing import Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Header, HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
+
+from .dino import Race, CHUNK
 
 router = APIRouter(prefix="/api")
 DB = Path(os.getenv("ARCADE_DB", Path(__file__).resolve().parents[1] / "data" / "arcade.db"))
@@ -131,11 +134,6 @@ def save_boxer(body: Boxer, authorization: str = Header("")):
     return {"saved": True}
 
 
-def runner(ticks, coins, bonus, revived):
-    return dict(ticks=ticks, coins=coins, bonus=bonus, revived=revived,
-                score=ticks + (coins + bonus) * 10)
-
-
 def save(mode, players, stats, match_id):
     with closing(connect()) as db, db:
         db.execute("BEGIN IMMEDIATE")
@@ -172,21 +170,54 @@ async def finish(mode, players, stats):
         return "error"
 
 
-class Solo(BaseModel):
+class SoloStart(BaseModel):
+    model_config = ConfigDict(strict=True, extra="forbid")
+    action: Literal["start"]
+
+
+class SoloBlock(BaseModel):
     model_config = ConfigDict(strict=True, extra="forbid")
     round_id: str = Field(pattern="^[a-f0-9]{32}$")
-    ticks: int = Field(ge=0, le=864000)
-    coins: int = Field(ge=0, le=300000)
-    bonus: int = Field(ge=0)
-    revived: bool
+    frame: int
+    inputs: list[int] = Field(max_length=CHUNK)
+    final: bool
+
+
+# One server-issued run per browser identity. As with rooms, a restart ends it.
+solo_runs: dict[str, tuple[str, Race]] = {}
+solo_lock = Lock()
 
 
 @router.post("/dino/solo")
-def solo(body: Solo, authorization: str = Header("")):
+def solo(body: SoloStart | SoloBlock, authorization: str = Header("")):
     key = identity(authorization)
-    if body.bonus > body.coins or (body.revived and body.coins < 52):
-        raise HTTPException(422, "金幣紀錄無效")
-    stats = runner(body.ticks, body.coins, body.bonus, body.revived)
+    if isinstance(body, SoloStart):
+        if not nickname(key):
+            raise HTTPException(401, "請回大廳重新儲存暱稱")
+        with solo_lock:
+            for owner, (_, race) in list(solo_runs.items()):
+                if time.monotonic() - race.started > 86400:
+                    del solo_runs[owner]
+            if key not in solo_runs and len(solo_runs) >= 256:
+                raise HTTPException(503, "計分服務忙碌")
+            rid, race = uuid4().hex, Race()
+            solo_runs[key] = rid, race
+            return {"round_id": rid, "seed": race.seed, "drop_seed": race.drop_seed}
+    with solo_lock:
+        current = solo_runs.get(key)
+        if not current or current[0] != body.round_id:
+            raise HTTPException(409, "本局已失效，請重新開局")
+        _, race = solo_runs.pop(key)
+        if time.monotonic() - race.started > 86400:
+            raise HTTPException(409, "本局已過期")
+        try:
+            race.advance(body.frame, body.inputs, body.final)
+        except ValueError as exc:
+            raise HTTPException(422, "對局驗證失敗") from exc
+        if not body.final:
+            solo_runs[key] = current
+            return {"frame": race.frame}
+    stats = race.stats()
     try:
         status = save("solo", [key], [stats], "solo-" + body.round_id)
     except sqlite3.IntegrityError as exc:

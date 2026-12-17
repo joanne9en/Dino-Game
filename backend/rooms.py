@@ -19,6 +19,7 @@ from typing import Any
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 
 from . import records
+from .dino import Race
 
 router = APIRouter()
 
@@ -155,6 +156,7 @@ class Room:
         self.match: BoxingMatch | None = None
         self.loop: asyncio.Task[None] | None = None
         self.ready: set[int] = set()
+        self.races: list[Race] = []
         self.results: list[dict[str, int]] = [{}, {}]
         self.created = time.time()
 
@@ -185,8 +187,10 @@ class Room:
             self.ready.clear()
             self.results = [{}, {}]
             seed = secrets.randbelow(2**31 - 1) + 1
+            self.races = [Race(seed, COUNTDOWN) for _ in range(2)]
             for seat in (0, 1):
                 await self.send(seat, {"type": "start", "countdown": COUNTDOWN, "seed": seed,
+                                       "drop_seed": self.races[seat].drop_seed,
                                        "names": [self.names[seat], self.names[1-seat]]})
 
     async def run_boxing(self) -> None:
@@ -264,27 +268,30 @@ class Room:
         if kind in ("input", "snap", "profile"):
             relay = {k: v for k, v in msg.items() if k in ("type", "action", "y", "v", "duck", "alive", "coins", "time", "dino", "delay", "buff", "bonus")}
             await self.send(peer, relay)
-        elif kind == "dead" and self.started:
+        elif kind in ("replay", "dead") and self.started:
             if self.results[seat]:
                 return
-            elapsed, coins = msg.get("time"), msg.get("coins")
-            if not (type(elapsed) in (int, float) and 0 <= elapsed <= 86400
-                    and type(coins) is int and 0 <= coins <= 300000):
+            race = self.races[seat]
+            try:
+                if set(msg) != {"type", "frame", "inputs"}:
+                    raise ValueError("invalid replay")
+                race.advance(msg["frame"], msg["inputs"], kind == "dead")
+            except ValueError:
+                self.started = False
+                await self.send(seat, {"type": "invalid_race"})
+                raise ValueError("invalid race") from None
+            if kind != "dead":
                 return
-            bonus = msg.get("bonus", 0)
-            if type(bonus) is not int or not 0 <= bonus <= coins:
-                bonus = 0
-            ticks = int(elapsed * 10)
             results = self.results
-            revived = msg.get("revived") is True and coins >= 52
-            results[seat] = records.runner(ticks, coins, bonus, revived)
+            results[seat] = race.stats()
             # Only the second finisher writes and broadcasts, even if sends interleave.
             complete = all(results)
             if complete:
                 saved = await records.finish("online", tuple(self.players), results)
                 if self.results is not results:
                     return
-            await self.send(peer, {"type": "snap", "alive": False, "bonus": bonus, "coins": coins, "time": msg.get("time")})
+            await self.send(peer, {"type": "snap", "alive": False, "bonus": race.bonus,
+                                   "coins": race.coins, "time": race.survival})
             if complete and self.results is results:
                 self.started = False
                 podium = [{"ticks": r["ticks"], "coins": r["coins"]} for r in results]
@@ -395,7 +402,11 @@ async def play(websocket: WebSocket, game: str) -> None:
             if msg.get("type") == "ping":
                 await reply({"type": "pong", "t": msg.get("t")})
                 continue
-            await room.handle(seat, msg)
+            try:
+                await room.handle(seat, msg)
+            except ValueError:
+                await websocket.close(code=4400)
+                return
     except WebSocketDisconnect:
         pass
     finally:
