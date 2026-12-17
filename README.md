@@ -18,22 +18,52 @@
 
 ```mermaid
 flowchart TB
-    A["兩位玩家的筆電｜鏡頭、姿態辨識、遊戲畫面"]
-    B["獲授權的管理裝置"]
-    subgraph PI["Raspberry Pi 3B · Debian 13"]
-        F["Tailscale Funnel · 公開 8443"]
-        G["公開 Nginx · 127.0.0.1:8081｜只放行遊戲相關請求"]
-        S["Tailscale Serve · 私人 443"]
-        N["主 Nginx · 127.0.0.1:8000｜提供網頁與轉送請求"]
-        API["FastAPI｜房間、對戰判定、結算與監控"]
-        DB["SQLite｜玩家、頭像與戰績"]
-        F --> G --> N
+    A["💻 玩家 A 筆電<br/>攝影機 · MediaPipe · 遊戲渲染"]
+    B["💻 玩家 B 筆電<br/>攝影機 · MediaPipe · 遊戲渲染"]
+    C["💻 管理者筆電"]
+
+    subgraph PI["🍓 Raspberry Pi 3B ｜ Debian 13"]
+        subgraph TS["Tailscale 網路服務"]
+            F["Funnel 公開入口<br/>HTTPS / WSS · 8443"]
+            S["Serve 私人入口<br/>HTTPS / WSS · 443"]
+        end
+
+        subgraph Docker["🐳 Docker 容器化部署"]
+            subgraph Public["獨立 Docker Compose"]
+                G["Nginx 公開代理容器<br/>8081<br/>存取限制 · 流量控制"]
+            end
+
+            subgraph Main["主站 Docker Compose"]
+                N["Nginx 容器<br/>8000<br/>靜態網頁 · 反向代理"]
+                API["FastAPI 容器<br/>WebSocket 雙人同步<br/>房間管理 · 勝負判定<br/>排行榜 · 系統監控"]
+            end
+
+            DB[("Docker Volume<br/>SQLite 資料庫<br/>玩家資料 · 對戰紀錄")]
+
+            G --> N
+            N <-->|Docker 內部網路| API
+            API <--> DB
+        end
+
+        OS["Linux 系統資源<br/>CPU 溫度 · RAM · Wi-Fi"]
+        F --> G
         S --> N
-        N <-->|API / WebSocket| API
-        API <--> DB
+        API -.->|讀取系統資訊| OS
     end
+
     A <-->|HTTPS / WSS| F
-    B <-->|HTTPS / WSS| S
+    B <-->|HTTPS / WSS| F
+    C <-->|Tailscale 私人網路| S
+
+    style PI fill:#fff1f2,stroke:#be123c,stroke-width:3px,color:#881337
+    style Docker fill:#e0f2fe,stroke:#0284c7,stroke-width:3px,color:#075985
+    style TS fill:#f1f5f9,stroke:#64748b,color:#334155
+    style Main fill:#f0f9ff,stroke:#38bdf8,color:#075985
+    style Public fill:#f0f9ff,stroke:#38bdf8,color:#075985
+    style DB fill:#dcfce7,stroke:#16a34a,color:#14532d
+    style API fill:#ccfbf1,stroke:#0d9488,color:#134e4a
+    style N fill:#ffffff,stroke:#0284c7,color:#075985
+    style G fill:#ffffff,stroke:#0284c7,color:#075985
 ```
 
 ### 為什麼設兩個入口？
