@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import socket
 import time
-from collections import deque
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -47,7 +46,6 @@ async def motion() -> FileResponse:
 
 active_ws_clients = 0
 total_actions_received = 0
-recent_actions: deque[dict[str, Any]] = deque(maxlen=40)
 
 
 def read_pi_metrics() -> dict[str, Any]:
@@ -103,11 +101,6 @@ async def health() -> JSONResponse:
     return JSONResponse({"status": "ok", **read_pi_metrics()})
 
 
-@app.get("/api/poc/recent")
-async def poc_recent() -> JSONResponse:
-    return JSONResponse({"count": total_actions_received, "recent": list(recent_actions)})
-
-
 @app.websocket("/ws/poc")
 async def ws_poc(websocket: WebSocket) -> None:
     global active_ws_clients, total_actions_received
@@ -145,7 +138,6 @@ async def ws_poc(websocket: WebSocket) -> None:
                     "action": msg.get("action"),
                     "meta": msg.get("meta"),
                 }
-                recent_actions.append(entry)
                 print(
                     f"[ACTION #{entry['seq']}] {entry['ts']} {entry['action']} {entry['meta']}",
                     flush=True,

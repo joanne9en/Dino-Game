@@ -48,8 +48,8 @@ Tailscale Serve 的私人 443 供獲授權的裝置使用。只有 8443 啟用 F
 | 排名 | `GET /api/leaderboard`、`POST /api/dino/solo` | 查榜與回報恐龍單人結果 |
 | 遊戲 | `/ws/boxing`、`/ws/dino` | GET 升級為 WebSocket，檢查 Origin 與 HTTPS 主機及埠號相符 |
 
-- 公開代理限制請求本文為 64 KiB。全站 API 和 WebSocket 握手共用每秒 12 次、突發額度 24。靜態請求每秒 60 次、突發額度 100。遊戲 WebSocket 合計上限 24 條。這些是設定值，實際可同時遊玩的房間數尚未壓測。
-- 驗收時，公開 `/api/health`、`/api/poc/recent`、`/motion.html`、`/ws/poc`、`/docs` 和 `/openapi.json` 應回 404。未帶身分查詢 `/api/me?mode=boxing` 應回 401。跨站遊戲 WebSocket 應回 403。
+- 公開代理限制請求本文為 64 KiB。全站 API 和 WebSocket 握手共用每秒 12 次、突發額度 24。靜態請求每秒 60 次、突發額度 100。遊戲 WebSocket 合計上限 24 條。此上限由兩款遊戲共用。
+- 驗收時，公開 `/api/health`、`/motion.html`、`/ws/poc`、`/docs` 和 `/openapi.json` 應回 404。未帶身分查詢 `/api/me?mode=boxing` 應回 401。跨站遊戲 WebSocket 應回 403。
 - 在已連 Tailscale 的筆電上直接開網址可能走私人路徑。測試 Funnel 時應另用外網裝置或核對實際連線的公開位址。確認 `tailscale serve status --json` 只有 8443 允許 Funnel。
 
 ## 4. 玩家身分與持久化
@@ -92,9 +92,7 @@ Tailscale Serve 的私人 443 供獲授權的裝置使用。只有 8443 啟用 F
 | 兩個入口都失敗，SSH 仍能連線 | 在 Pi 查看 `docker ps`、`curl -fsS http://127.0.0.1:8000/api/health`、`curl -fsS http://127.0.0.1:8081/ -o /dev/null`。 |
 | 區網和 Tailscale 同時失聯 | 檢查熱點、Wi-Fi 和閘道。能登入時先保存當次開機日誌，避免重啟後遺失線索。 |
 
-2026-12-17 曾發生整機網路失聯，期間容器本機健康檢查仍成功。使用者手動重啟後恢復，根因尚未確定。另曾遇到私人入口正常、公開節點個別逾時。先前同一 Wi-Fi 下測得的 8 ms 只代表當時的直連結果。
-
-Pi 已關閉 Wi-Fi 省電並啟用 `arcade-wifi.service`。服務須先成功連到指定設定檔的閘道，待相同設定檔與閘道的 ping、ARP 持續失敗至少 90 秒，才嘗試重新啟用連線。兩次至少間隔 10 分鐘。完全脫離熱點或只有外網變慢時不會觸發。已驗證啟動及模擬條件，仍待真實故障驗證。
+Pi 已關閉 Wi-Fi 省電並啟用 `arcade-wifi.service`。服務須先成功連到指定設定檔的閘道，待相同設定檔與閘道的 ping、ARP 持續失敗至少 90 秒，才嘗試重新啟用連線。兩次至少間隔 10 分鐘。完全脫離熱點或只有外網變慢時不會觸發。
 
 ```bash
 systemctl is-active arcade-wifi.service
@@ -107,7 +105,7 @@ journalctl -k -b
 
 | 角色 | 負責範圍 |
 | --- | --- |
-| 1 · Linux 與網路 | Pi、Docker、私人 Serve 與公開 Funnel、Nginx、網路恢復、監控與容量測試 |
+| 1 · Linux 與網路 | Pi、Docker、私人 Serve 與公開 Funnel、Nginx、網路恢復、系統監控 |
 | 2 · 後端與資料庫 | FastAPI、雙人房間、拳擊判定、恐龍結算、SQLite 與排行榜 API |
 | 3 · 共用體感 | 鏡頭切換、校準、七動作測試、拳擊和恐龍的辨識調校 |
 | 4 · 拳擊前端 | 第一人稱場景、動畫、角色預覽、畫臉與線上對戰 |

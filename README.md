@@ -7,7 +7,7 @@ NCNU Linux 系統管理期末專題，5 人小組。Raspberry Pi 3B 提供遊戲
 | 入口 | 網址範例 | 適用情境 |
 | --- | --- | --- |
 | 公開遊戲 | `https://<host>.<tailnet>.ts.net:8443/` | 不必安裝 Tailscale。可玩兩款遊戲、設定暱稱、畫頭像及查看排行榜與自己的戰績。 |
-| 私人網站 | `https://<host>.<tailnet>.ts.net/` | 需要獲准連入該 Tailscale 網路。另提供體感測試頁、健康檢查與除錯工具。 |
+| 私人網站 | `https://<host>.<tailnet>.ts.net/` | 需要獲准連入該 Tailscale 網路。另提供體感測試頁、健康檢查與系統監控。 |
 | 本機開發 | `http://localhost:8000/` | 在自己的電腦執行 FastAPI，預設使用本機資料庫。 |
 
 向管理員取得實際網址。Pi 上的兩個入口共用房間和資料庫，但瀏覽器會按連接埠分開保存玩家身分。**要沿用原戰績，請使用同一個瀏覽器設定檔和同一個入口。** 從私人網址換到公開網址時，即使輸入同一暱稱，也可能建立新玩家。
@@ -53,7 +53,7 @@ flowchart LR
 
 ### 1. 本機快速啟動（開發前端或測試體感）
 
-下列範例使用 Windows PowerShell。Linux 或 macOS 可用 `python3` 建立虛擬環境，並將啟用指令換成 `source .venv/bin/activate`。若要執行 Python 測試，請使用 Python 3.11 以上版本。
+下列範例使用 Windows PowerShell。Linux 或 macOS 可用 `python3` 建立虛擬環境，並將啟用指令換成 `source .venv/bin/activate`。
 
 ```powershell
 # 複製專案
@@ -84,7 +84,7 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 * 恐龍單人與線上分榜，各有最長生存和最高分兩種排名，每人每榜只取最佳一局。線上勝負先比存活時間，再比累計金幣。復活花掉的金幣仍計入累計收集量。伺服器依瀏覽器回報的時間、金幣與獎勵計分，未逐幀驗證跑酷過程。
 * 排行榜顯示前 50 名。我的戰績每頁 20 場，可查詢對手、勝負及個人統計。兩款遊戲的榜單與戰績都顯示玩家最新儲存的拳擊頭像，未畫臉時使用預設角色。換頭像後，舊戰績也會顯示新圖。
 
-本機啟動時自動建立 `data/arcade.db`，可用環境變數 `ARCADE_DB` 指定其他檔案。容器預設使用既有資料卷內的 `/app/data/arcade.db`。執行 `python -m unittest discover -s tests` 會在本機建立臨時資料庫和測試服務，不會把成績寫進遊戲資料庫。
+本機啟動時自動建立 `data/arcade.db`，可用環境變數 `ARCADE_DB` 指定其他檔案。容器預設使用既有資料卷內的 `/app/data/arcade.db`。
 
 | 頁面 | 目前可用功能 |
 | --- | --- |
@@ -92,12 +92,6 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 | `/arcade/records.html` | 排行榜和我的戰績。拳擊線上、恐龍單人與恐龍線上分開統計。 |
 | `/js/dino/index.html` | P1 用 ↑、↓ 跳躍及蹲下，也可用鏡頭。P2 用 W、S。單人或本機雙人可按 Esc 暫停或繼續。「建立房間／加入房間」線上對戰：兩人都按「我準備好了」才倒數，同一個種子產生相同賽道，畫面上下分割，金框是自己。雙人以存活時間（取到 0.1 秒）決勝，同時出局比金幣，再相同即平手。落地前 150 毫秒內可預先輸入跳躍。開跑滿 5 秒首次出現翼龍，按住蹲下閃避。道具碰觸即生效，滿 5 秒首次隨機出現，之後每 5～10 秒出現一次，雙人各自抽取。每人每局可花 52 枚金幣復活一次，出局後 5 秒內點按鈕或按 R（本機 P2 按 F），復活後無敵 2 秒，等待時間不計分。已獲得的分數與累計收集數保留。可在遊戲下方展開道具圖鑑。雙倍金幣只加倍分數，平手仍比較實際枚數。 |
 | `/motion.html` | 僅本機與私人入口提供。鏡頭切換、七動作測試、WebSocket 延遲及系統監控。 |
-
-### 測試
-
-使用 Node.js 22.7 以上版本執行 `node --test tests/*.test.mjs`。啟動服務後，執行 `node tests/smoke.mjs http://127.0.0.1:8000`，或將網址換成私人 443。測試會建立訪客房間。
-
-公開 8443 刻意封鎖測試頁、健康檢查和 `/ws/poc`，因此不適用完整的 smoke 測試。請用未連 Tailscale 的裝置驗證兩款遊戲建房、排行榜及 [公開入口的存取限制](ARCHITECTURE.md#public-access)。
 
 ### 2. 部署到 Raspberry Pi 3B（Docker Compose + Nginx + Tailscale HTTPS）
 
@@ -192,21 +186,11 @@ sudo tailscale serve --bg 8000
 │   ├── public.compose.yml   # 獨立公開入口容器
 │   ├── public.nginx.conf    # 公開路徑、方法與流量限制
 │   └── wifi-recovery/       # Wi-Fi 恢復程式、systemd 單元及安裝腳本
-├── tests/                   # Node.js、Python 與整合測試
 ├── ARCHITECTURE.md          # 架構、通訊協定與維運說明
 └── README.md                # 本說明文件
 ```
 
 ---
-
-## 目前進度（2026-12-17）
-
-- [x] 完成兩台筆電真人連線、鏡頭授權、動作辨識與勝負判定測試。
-- [x] 已在 Pi 部署雙人房間、SQLite 排行榜、我的戰績及自繪角色。
-- [x] 私人 443 通過整合測試。公開 8443 已驗證 HTTPS、兩款遊戲的 WebSocket 建房及路徑限制。
-- [x] Pi 已啟用 Wi-Fi 自動恢復服務，完成啟動檢查與模擬故障測試。
-- [ ] 追蹤公開入口偶發逾時，驗證真實斷線後能否自動恢復。
-- [ ] 測量跨網路對戰延遲與多房間承載量。
 
 [5 人分工與維運細節](ARCHITECTURE.md#team)
 
