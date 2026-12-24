@@ -21,7 +21,8 @@
 
 ## 4. 資安與 Git 衛生
 * 唯一協作倉庫為 [joanne9en/Dino-Game](https://github.com/joanne9en/Dino-Game)。本機 `origin` 指向該倉庫，`main` 追蹤 `origin/main`。同步時確認目前分支，區分主線與尚未合併的功能分支。
-* 切勿將真實 Tailscale IP、個人帳號／Email、Wi-Fi SSID 或本機 SSH 金鑰路徑寫入要推送至公開 Repo 的檔案（如 `README.md`、程式碼或設定檔）。
+* **Git 提交署名**：直接沿用本機倉庫設定的使用者本人 Git 帳號提交，**不要**改用匿名專案署名（如 `Pi-Motion Arcade`）。
+* 公開遊玩網址（Tailscale Funnel 8443）可列於 `README.md`；但切勿將私人 Tailscale IP、私人管理入口帳密、Wi-Fi SSID 或本機 SSH 金鑰路徑寫入公開 Repo。
 * 實機敏感連線資訊僅記錄於本機 `HANDOFF.md`（已列於 `.gitignore`）。
 
 ## 5. 進度同步
