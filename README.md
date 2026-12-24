@@ -79,6 +79,33 @@ flowchart TB
 | Docker 健康檢查與重啟策略 | 每 30 秒檢查一次 API 的回應，供管理者判斷服務狀態。容器程序退出時，Docker 依 `restart: always` 重新啟動容器。 |
 | SQLite | 將玩家資料、頭像和戰績存成檔案，省去維護另一套資料庫伺服器的工作。檔案放在持久化資料卷，更換容器後仍能沿用。進行中的房間只存在記憶體，重啟會中斷對戰。 |
  
+### 如何讀取樹莓派的溫度與記憶體？
+ 
+Linux 會把硬體與核心狀態以檔案的形式放在 `/sys` 和 `/proc`。後端用 Python 直接讀取這些檔案，不必安裝額外的監控套件，也不需要 root 權限。
+ 
+| 項目 | 讀取來源 | 計算方式 |
+| --- | --- | --- |
+| CPU 溫度 | `/sys/class/thermal/thermal_zone0/temp` | 檔案內容的單位是千分之一度，除以 1000 得到攝氏溫度。例如 `48312` 代表 48.3°C。 |
+| 記憶體總量 | `/proc/meminfo` 的 `MemTotal` | 單位是 KiB，除以 1024 換算成 MiB。 |
+| 可用記憶體 | `/proc/meminfo` 的 `MemAvailable` | 換算方式相同。已用記憶體為總量減去可用量。 |
+| 房間與玩家數 | FastAPI 程式的記憶體 | 統計目前開啟的房間和房內玩家，與 Linux 檔案無關。 |
+ 
+讀取流程如下：
+ 
+1. 管理者開啟體感測試頁 `/motion.html`，頁面每 3 秒請求一次 `/api/health`。
+2. FastAPI 收到請求時才讀取上述檔案，整理成 JSON 回傳。平常不在背景持續讀取，也不保存歷史數據。
+3. 某個檔案讀取失敗時，對應的數值回傳 `null`，其他資訊仍正常顯示。
+ 
+FastAPI 在 Docker 容器內執行，因此 [docker-compose.yml](docker-compose.yml) 將主機的 `/sys/class/thermal` 以唯讀（`:ro`）方式掛載到容器，程式只能讀取溫度，無法修改。實作見 [backend/main.py](backend/main.py) 的 `read_pi_metrics()`。
+ 
+也可以在樹莓派的終端機用指令核對：
+ 
+```bash
+cat /sys/class/thermal/thermal_zone0/temp
+grep -E 'MemTotal|MemAvailable' /proc/meminfo
+curl -s http://127.0.0.1:8000/api/health
+```
+ 
 <a id="motion"></a>
  
 ## 二、如何把身體動作變成遊戲操作
@@ -352,5 +379,6 @@ sudo tailscale serve --bg 8000
 ## 授權
  
 本專案使用之 MediaPipe 模型（`PoseLandmarker Full`）為 Apache 2.0 開源授權，其餘程式碼供 NCNU Linux 課程專題使用與展示。
+ 
  
  
