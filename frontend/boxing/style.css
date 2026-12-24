@@ -21,6 +21,24 @@ main {
 main:has(#motion-monitor:not([hidden])) {
   width: min(96vw, 1440px, calc((100svh - 275px) * 16 / 9));
 }
+:fullscreen body,
+:-webkit-full-screen body {
+  background: #090612;
+}
+:fullscreen main,
+:-webkit-full-screen main {
+  width: min(98vw, calc((100svh - 94px) * 16 / 9));
+}
+:fullscreen main:has(#motion-monitor:not([hidden])),
+:-webkit-full-screen main:has(#motion-monitor:not([hidden])) {
+  width: min(98vw, calc((100svh - 236px) * 16 / 9));
+}
+:fullscreen header,
+:fullscreen footer,
+:-webkit-full-screen header,
+:-webkit-full-screen footer {
+  padding: 5px 0;
+}
 #motion-monitor {
   display: flex;
   align-items: center;

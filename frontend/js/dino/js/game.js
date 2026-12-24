@@ -87,6 +87,29 @@ if (soundToggle && sfx) {
     syncSoundButton();
   };
 }
+const fsBtn = $("fullscreen");
+function syncFsButton() {
+  if (!fsBtn) return;
+  const active = Boolean(document.fullscreenElement || document.webkitFullscreenElement);
+  fsBtn.textContent = active ? "⛶ 退出全螢幕" : "⛶ 全螢幕";
+}
+if (fsBtn) {
+  if (!document.fullscreenEnabled && !document.webkitFullscreenEnabled) {
+    fsBtn.hidden = true;
+  } else {
+    fsBtn.onclick = () => {
+      if (document.fullscreenElement || document.webkitFullscreenElement) {
+        (document.exitFullscreen || document.webkitExitFullscreen)?.call(document);
+      } else {
+        const root = document.documentElement;
+        (root.requestFullscreen || root.webkitRequestFullscreen)?.call(root);
+      }
+    };
+    document.addEventListener("fullscreenchange", syncFsButton);
+    document.addEventListener("webkitfullscreenchange", syncFsButton);
+    syncFsButton();
+  }
+}
 // Small deterministic PRNG. Both browsers seed it with the server's number.
 function seeded(seed) {
   let a = seed >>> 0;

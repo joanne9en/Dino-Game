@@ -4,23 +4,23 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" href="data:," />
   <title>Pixel Boxing · Pi-Motion Arcade</title>
-  <link rel="stylesheet" href="./boxing/style.css?v=8" />
+  <link rel="stylesheet" href="./boxing/style.css?v=9" />
   <!-- Pin the entire module graph, including imports shared by the editor and HUD. -->
   <script type="importmap">
     {
       "imports": {
-        "./boxing/main.js": "./boxing/main.js?v=8",
-        "./boxing/art.js": "./boxing/art.js?v=8",
-        "./boxing/portrait.js": "./boxing/portrait.js?v=8",
-        "./boxing/editor.js": "./boxing/editor.js?v=8",
-        "./boxing/online.js": "./boxing/online.js?v=8",
-        "./boxing/network.js": "./boxing/network.js?v=8",
-        "./boxing/match.js": "./boxing/match.js?v=8",
-        "./boxing/camera.js": "./boxing/camera.js?v=8",
-        "./boxing/sfx.js": "./boxing/sfx.js?v=8",
-        "./boxing/jujutsu.js": "./boxing/jujutsu.js?v=8",
-        "./js/boxing_motion.js": "./js/boxing_motion.js?v=8",
-        "./js/pose_tracker.js": "./js/pose_tracker.js?v=8"
+        "./boxing/main.js": "./boxing/main.js?v=9",
+        "./boxing/art.js": "./boxing/art.js?v=9",
+        "./boxing/portrait.js": "./boxing/portrait.js?v=9",
+        "./boxing/editor.js": "./boxing/editor.js?v=9",
+        "./boxing/online.js": "./boxing/online.js?v=9",
+        "./boxing/network.js": "./boxing/network.js?v=9",
+        "./boxing/match.js": "./boxing/match.js?v=9",
+        "./boxing/camera.js": "./boxing/camera.js?v=9",
+        "./boxing/sfx.js": "./boxing/sfx.js?v=9",
+        "./boxing/jujutsu.js": "./boxing/jujutsu.js?v=9",
+        "./js/boxing_motion.js": "./js/boxing_motion.js?v=9",
+        "./js/pose_tracker.js": "./js/pose_tracker.js?v=9"
       }
     }
   </script>
@@ -28,7 +28,8 @@
     <header>
       <strong><a href="/">← 遊戲大廳</a></strong
       ><span id="identity" hidden><canvas id="avatar"></canvas><span id="nickname"></span></span>
-      <button id="sound" disabled>音效 開</button
+      <button id="fullscreen" type="button">⛶ 全螢幕</button
+      ><button id="sound" disabled>音效 開</button
       ><button id="pause" hidden>暫停</button>
     </header>
     <section id="ring">
@@ -180,7 +181,7 @@
     </div>
     <button id="jujutsu-cancel" type="button">返回</button>
   </dialog>
-  <script src="/arcade/player.js?v=8"></script>
+  <script src="/arcade/player.js?v=9"></script>
   <script type="module">
     const retry = document.getElementById("retry");
     const status = document.getElementById("boot-status");

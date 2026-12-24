@@ -2,7 +2,7 @@
 
 國立暨南國際大學 Linux 系統管理期末專題。我們用一台 Raspberry Pi 3B 和玩家的筆電，架設了可跨網路對戰的像素風體感街機。玩家打開瀏覽器就能玩第一人稱拳擊與恐龍跑酷，也能用四位數邀請碼與朋友對戰，每間房最多 2 人。
 
-[系統架構](#architecture) · [體感辨識](#motion) · [雙人連線](#multiplayer) · [組員分工](#team) · [遊戲入口與玩法](#play) · [本機安裝](#install) · [樹莓派部署](#deploy)
+[系統架構](#architecture) · [體感辨識](#motion) · [雙人連線](#multiplayer) · [組員分工](#team) · [LSA 課程技術應用](#lsa) · [遊戲入口與玩法](#play) · [如何開始與復刻教學](#install) · [樹莓派部署](#deploy)
 
 ## 一、專題動機
 
@@ -144,6 +144,22 @@ flowchart TB
 
 實作細節可查閱 [拳擊判定](frontend/js/boxing_motion.js)、[姿態追蹤](frontend/js/pose_tracker.js)、[恐龍跑酷](frontend/js/dino/js/game.js)、[雙人房間](backend/rooms.py) 與 [戰績儲存](backend/records.py)。通訊協定和維運流程見 [系統架構文件](ARCHITECTURE.md)。
 
+<a id="lsa"></a>
+
+## LSA（Linux 系統管理）課程技術應用
+
+本專題不只是網頁小遊戲，而是將 **Linux 系統管理（LSA）** 課堂學到的系統監控、網路服務、容器編排與資安隔離實際落地在一台只有 904 MiB 記憶體的 Raspberry Pi 3B 上：
+
+| LSA 課程主題 | 本專題中的實際應用 | 對應檔案／實作 |
+| --- | --- | --- |
+| **Linux 檔案系統（`/proc`、`/sys`）** | 不安裝肥大監控套件，後端直接讀取 `/sys/class/thermal/thermal_zone0/temp` 與 `/proc/meminfo`，即時呈現樹莓派 CPU 溫度與記憶體使用率。 | [backend/main.py](backend/main.py) |
+| **Kernel 參數與 cgroup v2 資源控管** | 修改 `/boot/firmware/cmdline.txt` 啟用 `cgroup_enable=memory`，讓 Docker 實際套用 `mem_limit: 256m`，防止單一容器吃光 Pi 記憶體造成整機當機。 | [docker-compose.yml](docker-compose.yml) |
+| **systemd 服務與網路故障自癒** | 透過 NetworkManager 設定永久關閉 Wi-Fi 省電（`wifi.powersave = 2`）；自寫 Python 偵測腳本與 `systemd` 常駐服務（`arcade-wifi.service`），在 ping 與 ARP 持續失聯時自動重啟連線，並以 `journalctl` 追蹤日誌。 | [deploy/wifi-recovery/](deploy/wifi-recovery/) |
+| **Docker Compose 多容器與動靜分離** | 以 `nginx:alpine` 提供靜態資源並反向代理 `/api/`、`/ws/` 至 Docker 內網 `api:8000`；FastAPI 容器不直接對主機開埠，搭配 `healthcheck`、`restart: always` 故障自癒與 Docker Volume 持久化 SQLite 資料庫。 | [Dockerfile](Dockerfile)、[docker-compose.yml](docker-compose.yml)、[deploy/nginx.conf](deploy/nginx.conf) |
+| **Nginx 反向代理、白名單與限流防護** | 額外架設獨立公開代理容器（8081），預設全部回 404，僅放行遊戲頁面、指定副檔名靜態檔、排行榜 API 與遊戲 WebSocket；設定全站 `limit_req`／`limit_conn` 限流、64 KiB 請求上限、跨站 WebSocket `Origin` 檢查（403）與 `X-Frame-Options`／`nosniff` 標頭。 | [deploy/public.nginx.conf](deploy/public.nginx.conf)、[deploy/public.compose.yml](deploy/public.compose.yml) |
+| **Tailscale 零信任網路與 HTTPS/WSS** | 透過 `tailscale serve`（私人 443，供管理者看 `/api/health` 與體感監控）與 `tailscale funnel`（公開 8443，僅代理受限 Nginx）自動配發合法 HTTPS/WSS 憑證，解決瀏覽器取用攝影機（`getUserMedia`）強制 HTTPS 的限制，同時避免暴露管理介面。 | [ARCHITECTURE.md](ARCHITECTURE.md) |
+| **自動化部署腳本與安全回退（Shell）** | 撰寫含 `flock` 防併發鎖、在線玩家檢查、`nginx -t` 驗證、映像檔備份與失敗自動回退機制的 Bash 部署腳本；搭配免密碼 SSH Key 遠端維運並嚴格區分一般權限與 `sudo` 提權操作。 | [deploy.sh](deploy.sh) |
+
 ---
 
 <a id="play"></a>
@@ -178,7 +194,23 @@ flowchart TB
 
 <a id="install"></a>
 
-## 如何開始（開發與執行方式）
+## 如何開始（從零復刻與本機開發指南）
+
+如果你想從零架設一套和我們一樣、**用瀏覽器跑 AI 體感＋樹莓派跑跨網對戰**的街機平台，可以照著以下步驟一步步完成。
+
+### 0. 從零復刻路線總覽（5 步驟做出同樣的系統）
+
+1. **準備環境**：一台開發電腦（Windows / macOS / Linux，安裝 Python 3.11+ 與現代瀏覽器）；若要上線多人跨網對戰，再準備一台 **Raspberry Pi 3B（或以上，Debian / Raspberry Pi OS 64-bit）** 並安裝 Docker、Docker Compose 與 Tailscale。
+2. **先在本機把兩款遊戲跑起來**（見下方步驟 1）：`git clone` 後啟動 FastAPI，打開 `http://localhost:8000/` 就能用鍵盤或筆電鏡頭直接試玩、測試排行榜與 WebSocket 雙人開房（開一個一般視窗＋一個無痕視窗即可單機測雙人）。
+3. **客製化你的遊戲內容與彩蛋**：
+   - **角色與畫面**：拳擊素材在 `frontend/boxing/`（替換或新增像素 PNG/WebP 即可改角色與擂台），恐龍跑酷邏輯與道具特效在 `frontend/js/dino/js/game.js`。
+   - **音效與背景音樂**：兩款遊戲的 8-bit 音效由純 Web Audio API 合成（[恐龍音效](frontend/js/dino/js/sfx.js)、[拳擊音效](frontend/boxing/sfx.js)），免額外音檔即可運作；若要在拳擊特別模式掛載自己的背景音樂，只要把 `.mp4` 音檔命名為 `goodmusic.mp4` 放到 `frontend/boxing/goodmusic.mp4`（已列於 `.gitignore`，不需上傳至公開 Repo）。
+   - **體感門檻調校**：共用 MediaPipe 姿態追蹤在 [pose_tracker.js](frontend/js/pose_tracker.js)，拳擊出拳／格擋門檻在 [boxing_motion.js](frontend/js/boxing_motion.js)，開啟 `/motion.html` 可即時觀察 7 種動作觸發與 WebSocket 延遲。
+4. **用 Docker Compose 上線到樹莓派**（見下方步驟 2）：在 Pi 啟用 cgroup memory、關閉 Wi-Fi 省電並啟動 `docker compose up -d --build`，將主站 Nginx 綁在 `127.0.0.1:8000`，SQLite 資料卷自動持久化於 `/app/data/arcade.db`。
+5. **接上 Tailscale HTTPS 並隔離公開／私人入口**：
+   - 私人管理入口（443）：`sudo tailscale serve --bg 8000`（僅授權裝置可看監控與體感測試頁）。
+   - 公開遊戲入口（8443）：啟動 [deploy/public.compose.yml](deploy/public.compose.yml)（監聽 `127.0.0.1:8081`、套用 [public.nginx.conf](deploy/public.nginx.conf) 白名單與限流），再執行 `sudo tailscale funnel --bg --https=8443 http://127.0.0.1:8081`，即可讓沒有裝 Tailscale 的朋友透過瀏覽器直接開啟攝影機跨網對戰。
+   - 網路長駐穩定化：於樹莓派安裝 `deploy/wifi-recovery/install.sh` 啟用 `arcade-wifi.service`，防止熱點或 Wi-Fi 斷線後整機失聯。
 
 ### 1. 本機快速啟動（開發前端或測試體感）
 
@@ -217,9 +249,9 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000 --reload
 
 | 頁面 | 目前可用功能 |
 | --- | --- |
-| `/boxing.html` | A、D 出拳，按住 S 格擋，單人對練可按 Esc 暫停。選「畫我的臉」自訂角色，主選單右側會顯示自己的拳手。開始對戰後切換為 CPU 或線上對手。可在體感設定校準，或以 4 位數邀請碼建立或加入線上房間。 |
+| `/boxing.html` | A、D 出拳，按住 S 格擋，單人對練可按 Esc 暫停，頁首提供 **⛶ 全螢幕** 與 **音效 開/關** 切換（含揮拳、重擊、格擋、開賽鐘、K.O. 與勝負音效）。選「畫我的臉」自訂角色；啟用體感後於擂台下方常駐顯示**即時鏡頭與骨架監控列**（含動作提示與一鍵重新校準）。另提供 **⚡ 12/24 限定｜最強對決（五條悟 vs 兩面宿儺）** 特別單人模式（含入場動畫、黑閃、無量空處＋虛式茈、伏魔御廚子＋解與捌、簡易領域防禦），不影響正式排行榜。 |
 | `/arcade/records.html` | 排行榜和我的戰績。拳擊線上、恐龍單人與恐龍線上分開統計。 |
-| `/js/dino/index.html` | P1 用 ↑、↓ 跳躍及蹲下，也可用鏡頭。P2 用 W、S。單人或本機雙人可按 Esc 暫停或繼續。「建立房間／加入房間」線上對戰：兩人都按「我準備好了」才倒數，同一個種子產生相同賽道，畫面上下分割，金框是自己。雙人以存活時間（取到 0.1 秒）決勝，同時出局比金幣，再相同即平手。落地前 150 毫秒內可預先輸入跳躍。開跑滿 5 秒首次出現翼龍，按住蹲下閃避。道具碰觸即生效，滿 5 秒首次隨機出現，之後每 5～10 秒出現一次，雙人各自抽取。每人每局可花 52 枚金幣復活一次，出局後 5 秒內點按鈕或按 R（本機 P2 按 F），復活後無敵 2 秒，等待時間不計分。已獲得的分數與累計收集數保留。可在遊戲下方展開道具圖鑑。雙倍金幣只加倍分數，平手仍比較實際枚數。 |
+| `/js/dino/index.html` | P1 用 ↑、↓ 跳躍及蹲下，也可用鏡頭。P2 用 W、S。頁首提供 **⛶ 全螢幕** 與 **音效 開/關**（8-bit 動態跑步 BGM 與完整動作／道具／破盾音效）。單人或本機雙人可按 Esc 暫停。「建立房間／加入房間」線上對戰以相同種子產生賽道，雙人以存活時間（0.1 秒）決勝，同時出局比金幣。限時道具附底部進度條與結束前 1.25 秒急促閃爍警告，護盾抵擋碰撞時觸發破盾碎裂爆散特效。每人每局可花 52 枚金幣復活一次（R／F），復活後無敵 2 秒。 |
 | `/motion.html` | 僅本機與私人入口提供。鏡頭切換、七動作測試、WebSocket 延遲及系統監控。 |
 
 <a id="deploy"></a>
