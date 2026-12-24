@@ -65,8 +65,8 @@ flowchart TB
  
 我們希望同學點開網址就能玩，同時把系統監控留給管理者。兩個入口共用房間和資料庫，從不同入口進來的玩家也能加入同一場對戰。
  
-- **公開遊戲**透過 Tailscale Funnel（8443）連入，玩家免裝 Tailscale。獨立的 Nginx 代理只放行遊戲頁面、素材、玩家資料、戰績與對戰連線。
-- **私人管理**透過 Tailscale Serve（443）連入。獲授權的裝置可直接進入主站，透過 `/api/health` 查看溫度、記憶體和房間統計，也能在體感測試頁量測 WebSocket 往返時間。
+- **公開遊戲**（<https://3group-pi.tail627855.ts.net:8443/>）透過 Tailscale Funnel（8443）連入，玩家免裝 Tailscale。獨立的 Nginx 代理只放行遊戲頁面、素材、玩家資料、戰績與對戰連線。
+- **私人管理**（<https://3group-pi.tail627855.ts.net:443/>）透過 Tailscale Serve（443）連入。獲授權的裝置可直接進入主站，透過 `/api/health` 查看溫度、記憶體和房間統計，也能在體感測試頁量測 WebSocket 往返時間。
  
 ### 樹莓派如何維持服務？
  
@@ -352,4 +352,5 @@ sudo tailscale serve --bg 8000
 ## 授權
  
 本專案使用之 MediaPipe 模型（`PoseLandmarker Full`）為 Apache 2.0 開源授權，其餘程式碼供 NCNU Linux 課程專題使用與展示。
+ 
  
