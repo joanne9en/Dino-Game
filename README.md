@@ -144,17 +144,13 @@ flowchart TB
 
 ## LSA（Linux 系統管理）課程技術應用
 
-本專題不只是網頁小遊戲，而是將 **Linux 系統管理（LSA）** 課堂學到的系統監控、網路服務、容器編排與資安隔離實際落地在一台只有 904 MiB 記憶體的 Raspberry Pi 3B 上：
+本專題將 **Linux 系統管理（LSA）** 課堂學到的容器編排、反向代理與網路隔離實際落地在 Raspberry Pi 3B 上：
 
 | LSA 課程主題 | 本專題中的實際應用 | 對應檔案／實作 |
 | --- | --- | --- |
-| **Linux 檔案系統（`/proc`、`/sys`）** | 不安裝肥大監控套件，後端直接讀取 `/sys/class/thermal/thermal_zone0/temp` 與 `/proc/meminfo`，即時呈現樹莓派 CPU 溫度與記憶體使用率。 | [backend/main.py](backend/main.py) |
-| **Kernel 參數與 cgroup v2 資源控管** | 修改 `/boot/firmware/cmdline.txt` 啟用 `cgroup_enable=memory`，讓 Docker 實際套用 `mem_limit: 256m`，防止單一容器吃光 Pi 記憶體造成整機當機。 | [docker-compose.yml](docker-compose.yml) |
-| **systemd 服務與網路故障自癒** | 透過 NetworkManager 設定永久關閉 Wi-Fi 省電（`wifi.powersave = 2`）；自寫 Python 偵測腳本與 `systemd` 常駐服務（`arcade-wifi.service`），在 ping 與 ARP 持續失聯時自動重啟連線，並以 `journalctl` 追蹤日誌。 | [deploy/wifi-recovery/](deploy/wifi-recovery/) |
 | **Docker Compose 多容器與動靜分離** | 以 `nginx:alpine` 提供靜態資源並反向代理 `/api/`、`/ws/` 至 Docker 內網 `api:8000`；FastAPI 容器不直接對主機開埠，搭配 `healthcheck`、`restart: always` 故障自癒與 Docker Volume 持久化 SQLite 資料庫。 | [Dockerfile](Dockerfile)、[docker-compose.yml](docker-compose.yml)、[deploy/nginx.conf](deploy/nginx.conf) |
 | **Nginx 反向代理、白名單與限流防護** | 額外架設獨立公開代理容器（8081），預設全部回 404，僅放行遊戲頁面、指定副檔名靜態檔、排行榜 API 與遊戲 WebSocket；設定全站 `limit_req`／`limit_conn` 限流、64 KiB 請求上限、跨站 WebSocket `Origin` 檢查（403）與 `X-Frame-Options`／`nosniff` 標頭。 | [deploy/public.nginx.conf](deploy/public.nginx.conf)、[deploy/public.compose.yml](deploy/public.compose.yml) |
 | **Tailscale 零信任網路與 HTTPS/WSS** | 透過 `tailscale serve`（私人 443，供管理者看 `/api/health` 與體感監控）與 `tailscale funnel`（公開 8443，僅代理受限 Nginx）自動配發合法 HTTPS/WSS 憑證，解決瀏覽器取用攝影機（`getUserMedia`）強制 HTTPS 的限制，同時避免暴露管理介面。 | [ARCHITECTURE.md](ARCHITECTURE.md) |
-| **自動化部署腳本與安全回退（Shell）** | 撰寫含 `flock` 防併發鎖、在線玩家檢查、`nginx -t` 驗證、映像檔備份與失敗自動回退機制的 Bash 部署腳本；搭配免密碼 SSH Key 遠端維運並嚴格區分一般權限與 `sudo` 提權操作。 | [deploy.sh](deploy.sh) |
 
 ---
 
