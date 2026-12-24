@@ -18,6 +18,50 @@ body {
 main {
   width: min(96vw, 1440px, calc((100svh - 132px) * 16 / 9));
 }
+main:has(#motion-monitor:not([hidden])) {
+  width: min(96vw, 1440px, calc((100svh - 275px) * 16 / 9));
+}
+#motion-monitor {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 6px;
+  padding: 8px 14px;
+  background: #231438ee;
+  border: 2px solid #8a64b8;
+  border-radius: 8px;
+}
+#monitor-slot .feed {
+  width: 168px;
+  margin: 0;
+  border: 2px solid #74eeef;
+  border-radius: 4px;
+  overflow: hidden;
+}
+#monitor-slot video {
+  max-height: 126px;
+}
+.monitor-info {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  align-items: flex-start;
+}
+#motion-live-status {
+  color: #74eeef;
+  font-size: 15px;
+}
+.monitor-actions {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.monitor-actions button {
+  padding: 5px 11px;
+  font-size: 13px;
+}
 header,
 footer,
 .tools,
@@ -143,7 +187,7 @@ canvas {
 #hud canvas {
   width: 5.5cqw;
   height: 5.5cqw;
-  grid-row: 1 / 4;
+  grid-row: 1 / 5;
   background: #664474;
 }
 meter {
@@ -165,11 +209,126 @@ meter::-webkit-meter-optimum-value {
 #hud div:last-child meter::-webkit-meter-optimum-value {
   background: #ff5069;
 }
-#hud meter:last-child {
+#hud meter:nth-of-type(2) {
   height: 0.65cqw;
 }
-#hud div meter:last-child::-webkit-meter-optimum-value {
+#hud div meter:nth-of-type(2)::-webkit-meter-optimum-value {
   background: #ffd569;
+}
+#hud meter.energy {
+  height: 0.65cqw;
+}
+#hud div:first-child meter.energy::-webkit-meter-optimum-value {
+  background: linear-gradient(90deg, #33d6ff, #c06bff);
+}
+#hud div:last-child meter.energy::-webkit-meter-optimum-value {
+  background: linear-gradient(90deg, #ff2e55, #ff9944);
+}
+#domain-btn {
+  position: absolute;
+  left: 50%;
+  bottom: 4.5%;
+  transform: translateX(-50%);
+  font-size: max(13px, 1.7cqw);
+  padding: 0.55em 1.2em;
+  background: linear-gradient(90deg, #271252, #6e154c);
+  border: 2px solid #7ef4ff;
+  color: #fff6d9;
+  box-shadow: 0 0 18px rgba(130, 90, 255, 0.85);
+  animation: jjkPulse 0.85s ease-in-out infinite alternate;
+  z-index: 4;
+}
+@keyframes jjkPulse {
+  from {
+    box-shadow: 0 0 12px rgba(77, 243, 255, 0.75);
+    border-color: #7ef4ff;
+  }
+  to {
+    box-shadow: 0 0 26px rgba(255, 51, 85, 0.95);
+    border-color: #ff7092;
+  }
+}
+#home button.special {
+  background: linear-gradient(90deg, #1d2a6d, #6b1538);
+  border-color: #7ef4ff;
+  color: #fff7d6;
+  box-shadow:
+    0 4px #11091f,
+    0 0 14px rgba(140, 82, 255, 0.55);
+}
+#home button.special:hover {
+  border-color: #ff7597;
+  background: linear-gradient(90deg, #283f99, #961d4c);
+}
+#quote {
+  margin: 0;
+  padding: 0.45em 1em;
+  max-width: 86%;
+  text-align: center;
+  font: 900 italic 2.2cqw system-ui;
+  color: #ffe8a3;
+  background: rgba(16, 6, 30, 0.82);
+  border: 2px solid #ff4f73;
+  text-shadow: 0 2px #140822;
+}
+#jujutsu-dialog {
+  width: min(560px, 94vw);
+  border-color: #7ef4ff;
+  background: radial-gradient(ellipse at top, #281648, #12081f 80%);
+}
+.jjk-badge {
+  display: inline-block;
+  margin: 0 0 8px;
+  padding: 3px 10px;
+  font-size: 12px;
+  letter-spacing: 0.14em;
+  color: #7ef4ff;
+  border: 1px solid #7ef4ff;
+  border-radius: 999px;
+}
+.jjk-desc {
+  margin: 0 0 14px;
+  font-size: 14px;
+  color: #d7cbff;
+}
+.jjk-cards {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-bottom: 14px;
+}
+.jjk-pick {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 10px;
+  text-align: center;
+}
+.jjk-pick canvas {
+  width: 96px;
+  height: 96px;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+}
+.jjk-pick strong {
+  font-size: 16px;
+}
+.jjk-pick span {
+  font-size: 12px;
+  color: #d8d4f2;
+}
+.jjk-pick.gojo {
+  background: linear-gradient(180deg, #16295c, #1f143c);
+  border-color: #4df3ff;
+}
+.jjk-pick.sukuna {
+  background: linear-gradient(180deg, #521024, #220b1c);
+  border-color: #ff3b5c;
+}
+@media (max-width: 520px) {
+  .jjk-cards {
+    grid-template-columns: 1fr;
+  }
 }
 #clock {
   display: grid;

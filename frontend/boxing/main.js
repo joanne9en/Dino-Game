@@ -4,42 +4,56 @@ import { draw, createFace, expression, portrait } from "./art.js";
 import { myFace, editor } from "./editor.js";
 import { camera } from "./camera.js";
 import { online } from "./online.js";
+import { BoxingSfx } from "./sfx.js";
+import { JujutsuMatch, JUJUTSU_ROSTER, JJK_INTRO_DURATION, drawJujutsuPortrait } from "./jujutsu.js";
 
 const $ = (id) => document.getElementById(id);
 const ctx = $("scene").getContext("2d");
-const meters = document.querySelectorAll("meter");
+const hpMeters = [
+  document.querySelector("#hud div:first-child meter:nth-of-type(1)"),
+  document.querySelector("#hud div:last-child meter:nth-of-type(1)"),
+];
+const staMeters = [
+  document.querySelector("#hud div:first-child meter:nth-of-type(2)"),
+  document.querySelector("#hud div:last-child meter:nth-of-type(2)"),
+];
+const energyMeters = [
+  document.querySelector("#hud div:first-child meter.energy"),
+  document.querySelector("#hud div:last-child meter.energy"),
+];
 const guardState = $("guard-state");
+const domainBtn = $("domain-btn");
+const quoteEl = $("quote");
 const opponentFace = createFace();
 let pendingFace;
 let phase = "home",
   profile,
   match = new LocalMatch(receive),
   rival;
-let audio,
-  muted = false,
-  countdown = 0,
+let countdown = 0,
   elapsed = 0,
   fall = 0,
   intro = 0,
   messageTime = 0;
 let connection = null;
+let jujutsuSide = "GOJO";
+let jjkIntro = 0;
+let jjkIntroCues = { slash: false, land: false, clash: false };
+let prevPunch = [null, null];
+let prevExhausted = false;
+let prevWindup = 0;
+let prevAwakened = [false, false];
+
 const remote = () => match instanceof RemoteMatch;
+const isJujutsu = () => match instanceof JujutsuMatch;
 let motionGuard = false,
   keyboardGuard = false,
   pointerGuard = false;
 
-function beep(frequency, duration = 0.09) {
-  if (!audio || muted) return;
-  const tone = audio.createOscillator();
-  const volume = audio.createGain();
-  tone.type = "triangle";
-  tone.frequency.value = frequency;
-  tone.connect(volume).connect(audio.destination);
-  volume.gain.setValueAtTime(0.24, audio.currentTime);
-  volume.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + duration);
-  tone.start();
-  tone.stop(audio.currentTime + duration);
+function syncSoundButton() {
+  $("sound").textContent = BoxingSfx.isMuted() ? "音效 關" : "音效 開";
 }
+syncSoundButton();
 
 function cue(text, seconds, banner = false) {
   const element = $("cue");
@@ -61,8 +75,7 @@ const INTRO_END = 2.05;
 
 function leaveHome() {
   if (phase !== "home") return;
-  audio ??= new AudioContext();
-  audio.resume();
+  BoxingSfx.unlock();
   phase = "leaving";
   intro = 0;
   $("home").classList.add("leaving");
@@ -80,12 +93,12 @@ function playIntro(dt) {
     if (before < time && intro >= time) {
       cpu.windup = 0;
       cpu.punch = { action, elapsed: 0 };
-      beep(150, 0.12);
+      BoxingSfx.whoosh(action);
     }
   }
   if (before < INTRO_BANNER && intro >= INTRO_BANNER) {
     cue("對戰開始！", INTRO_END - INTRO_BANNER, true);
-    beep(760, 0.4);
+    BoxingSfx.bell(1);
   }
   if (intro >= INTRO_END) {
     $("home").classList.remove("leaving");
@@ -108,6 +121,18 @@ function resetPortraits() {
   portrait($("avatar"), myFace, profile.character);
   portrait($("mine"), myFace, profile.character);
   showRival(remote() ? "JIM" : profile.cpu ?? "JIM");
+}
+
+function resetSpecialUI(active) {
+  const maxHp = active ? 150 : 100;
+  hpMeters.forEach((m) => (m.max = maxHp));
+  energyMeters.forEach((m) => {
+    m.hidden = !active;
+    m.value = 0;
+  });
+  domainBtn.hidden = true;
+  quoteEl.hidden = true;
+  quoteEl.textContent = "";
 }
 
 // The peer's drawing belongs on their fighter and their side of the HUD.
@@ -153,8 +178,33 @@ function receive(event) {
     return;
   }
   if (event.type === "hit") {
-    beep(event.blocked ? 430 : 112);
-    cue(event.blocked ? "BLOCK!" : "", 0.29);
+    if (event.blocked) {
+      BoxingSfx.block();
+      cue("BLOCK!", 0.29);
+    } else {
+      BoxingSfx.hit(event.attacker === 0, false);
+    }
+    return;
+  }
+  if (event.type === "black_flash") {
+    BoxingSfx.blackFlash();
+    return;
+  }
+  if (event.type === "domain_warn") {
+    BoxingSfx.domainWarn();
+    return;
+  }
+  if (event.type === "domain") {
+    BoxingSfx.domainExpand(event.who);
+    return;
+  }
+  if (event.type === "hollow_purple") {
+    BoxingSfx.hollowPurple();
+    return;
+  }
+  if (event.type === "slash") {
+    BoxingSfx.slash();
+    return;
   }
   if (event.type === "game_over") {
     phase = "ending";
@@ -162,11 +212,38 @@ function receive(event) {
       player.hurt = player.block = player.windup = 0;
     }
     $("pause").hidden = true;
+    domainBtn.hidden = true;
     const [me, cpu] = event.state.players;
-    cue(!cpu.hp || !me.hp ? "K.O.!" : "TIME!", 1.2);
-    beep(790, 0.8);
+    const isKo = !cpu.hp || !me.hp;
+    cue(isKo ? "K.O.!" : "TIME!", 1.35);
+    if (isJujutsu()) BoxingSfx.pauseTrack();
+    if (isKo) BoxingSfx.ko();
+    else BoxingSfx.bell(2);
+
+    const outcome = me.hp === cpu.hp ? "draw" : me.hp > cpu.hp ? "win" : "lose";
+    setTimeout(() => {
+      if (phase === "ending" || phase === "result") {
+        if (outcome === "win") BoxingSfx.victory();
+        else if (outcome === "lose") BoxingSfx.defeat();
+        else BoxingSfx.draw();
+      }
+    }, 520);
+
     $("result").textContent =
-      me.hp === cpu.hp ? "DRAW" : me.hp > cpu.hp ? "VICTORY!" : "DEFEAT";
+      outcome === "draw" ? "DRAW" : outcome === "win" ? "VICTORY!" : "DEFEAT";
+
+    if (isJujutsu()) {
+      let winLine = "「最強之戰，不分勝負！」";
+      if (outcome !== "draw") {
+        const winnerWho = outcome === "win" ? me.who : cpu.who;
+        winLine = JUJUTSU_ROSTER[winnerWho].winQuote;
+      }
+      quoteEl.textContent = winLine;
+      quoteEl.hidden = false;
+    } else {
+      quoteEl.hidden = true;
+    }
+
     $("stats").textContent =
       "HP " +
       me.hp +
@@ -220,18 +297,27 @@ const stopCamera = camera(
 );
 const openCamera = $("motion").onclick;
 
+function resetAudioTrackers() {
+  prevPunch = [null, null];
+  prevExhausted = false;
+  prevWindup = 0;
+  prevAwakened = [false, false];
+}
+
 // The future room screen can call startMatch with the connected socket
 // and the server's initial snapshot. A local round needs neither.
 export function startMatch(link) {
-  audio ??= new AudioContext();
-  audio.resume();
+  BoxingSfx.unlock();
+  BoxingSfx.stopTrack();
   match.dispose?.();
   if (connection && connection.socket !== link?.socket) connection.socket.close();
   connection = link ?? null;
   match = connection
     ? new RemoteMatch(connection.socket, connection.state, receive)
     : new LocalMatch(receive);
+  resetSpecialUI(false);
   resetPortraits();
+  resetAudioTrackers();
   if (remote()) {
     match.send({ type: "character", character: profile.character });
     match.send({ type: "face_texture", png: myFace.toDataURL() });
@@ -250,20 +336,84 @@ export function startMatch(link) {
   countdown = 3;
   fall = 0;
   cue("3", 1);
-  beep(380);
+  BoxingSfx.countdown();
+}
+
+function startJujutsu(side) {
+  jujutsuSide = side === "SUKUNA" ? "SUKUNA" : "GOJO";
+  BoxingSfx.unlock();
+  match.dispose?.();
+  if (connection) {
+    connection.socket.close();
+    connection = null;
+  }
+  match = new JujutsuMatch(jujutsuSide, receive);
+  resetSpecialUI(true);
+  resetAudioTrackers();
+
+  const myInfo = JUJUTSU_ROSTER[jujutsuSide];
+  const cpuInfo = JUJUTSU_ROSTER[jujutsuSide === "GOJO" ? "SUKUNA" : "GOJO"];
+  $("name").textContent = `${myInfo.name} · ${myInfo.title}`;
+  $("rival").textContent = `${cpuInfo.name} · ${cpuInfo.title}`;
+  drawJujutsuPortrait($("mine"), myInfo.id, false);
+  drawJujutsuPortrait($("other"), cpuInfo.id, false);
+
+  $("home").hidden = true;
+  $("finish").hidden = true;
+  $("hud").hidden = true;
+  $("identity").hidden = true;
+  $("pause").hidden = false;
+  $("pause").textContent = "暫停";
+  $("cue").classList.remove("banner", "side");
+  $("again").textContent = "再戰一場";
+  $("again").disabled = false;
+
+  // Start user's custom 12/24 BGM track + JJK anime entrance animation!
+  BoxingSfx.playTrack(true);
+  BoxingSfx.curtainDrop();
+  phase = "jjk_intro";
+  jjkIntro = 0;
+  jjkIntroCues = { slash: false, land: false, clash: false };
+  fall = 0;
+  cue("", 0);
 }
 
 function pause() {
-  if (remote() || (phase !== "fight" && phase !== "countdown")) return;
+  if (remote() || (phase !== "fight" && phase !== "countdown" && phase !== "jjk_intro")) return;
   phase = "paused";
   keyboardGuard = pointerGuard = false;
+  if (isJujutsu()) BoxingSfx.pauseTrack();
+  domainBtn.hidden = true;
   $("pause").hidden = true;
   $("finish").hidden = false;
-  $("again").textContent = "繼續對練";
+  quoteEl.hidden = true;
+  $("again").textContent = isJujutsu() ? "繼續決戰" : "繼續對練";
   $("result").textContent = "PAUSE";
   $("stats").textContent = "";
   cue("", 0);
 }
+
+// 12/24 Jujutsu modal picker.
+const jujutsuDialog = $("jujutsu-dialog");
+$("jujutsu").onclick = () => {
+  BoxingSfx.unlock();
+  drawJujutsuPortrait($("pick-gojo"), "GOJO", true);
+  drawJujutsuPortrait($("pick-sukuna"), "SUKUNA", false);
+  jujutsuDialog.showModal();
+};
+$("pick-gojo-btn").onclick = () => {
+  jujutsuDialog.close();
+  startJujutsu("GOJO");
+};
+$("pick-sukuna-btn").onclick = () => {
+  jujutsuDialog.close();
+  startJujutsu("SUKUNA");
+};
+$("jujutsu-cancel").onclick = () => jujutsuDialog.close();
+
+domainBtn.onclick = () => {
+  if (phase === "fight" && isJujutsu()) match.send({ type: "domain" });
+};
 
 $("start").onclick = leaveHome;
 online((link) => startMatch(link));
@@ -276,21 +426,29 @@ $("again").onclick = () => {
     $("again").textContent = "等待對手…";
     return;
   }
-  if (phase !== "paused") return startMatch();
+  if (phase !== "paused") {
+    return isJujutsu() ? startJujutsu(jujutsuSide) : startMatch();
+  }
   phase = "countdown";
   countdown = 3;
   $("finish").hidden = true;
+  $("hud").hidden = false;
   $("pause").hidden = false;
+  if (isJujutsu()) BoxingSfx.playTrack(false);
   cue("3", 1);
+  BoxingSfx.countdown();
 };
 $("back").onclick = () => {
   phase = "home";
+  BoxingSfx.stopTrack();
   match.dispose?.();
   connection?.socket.close();
   connection = null;
   $("again").disabled = false;
   match = new LocalMatch(receive);
+  resetSpecialUI(false);
   resetPortraits();
+  resetAudioTrackers();
   $("finish").hidden = true;
   $("home").hidden = false;
   $("hud").hidden = true;
@@ -298,8 +456,8 @@ $("back").onclick = () => {
   cue("", 0);
 };
 $("sound").onclick = () => {
-  muted = !muted;
-  $("sound").textContent = muted ? "音效 關" : "音效 開";
+  BoxingSfx.toggleMute();
+  syncSoundButton();
 };
 $("hud").hidden = true;
 
@@ -307,6 +465,9 @@ function press(key) {
   updateGuard();
   if (key === "a") send("PUNCH_L");
   if (key === "d") send("PUNCH_R");
+  if (key === " " && phase === "fight" && isJujutsu()) {
+    match.send({ type: "domain" });
+  }
 }
 window.addEventListener("keydown", (event) => {
   if (
@@ -316,6 +477,11 @@ window.addEventListener("keydown", (event) => {
     document.querySelector("dialog[open]")
   )
     return;
+  if (event.code === "Space" && phase === "fight" && isJujutsu()) {
+    event.preventDefault();
+    match.send({ type: "domain" });
+    return;
+  }
   const key = event.key.toLowerCase();
   if (key === "escape") pause();
   if (key === "s") keyboardGuard = true;
@@ -354,21 +520,58 @@ function advance(dt) {
   if (messageTime > 0 && (messageTime -= dt) <= 0) $("cue").textContent = "";
   if (phase === "leaving") {
     playIntro(dt);
+  } else if (phase === "jjk_intro") {
+    jjkIntro += dt;
+    const cpuWho = match.state.players[1].who;
+    if (!jjkIntroCues.slash && jjkIntro >= 1.18) {
+      jjkIntroCues.slash = true;
+      if (cpuWho === "SUKUNA") BoxingSfx.slash();
+      else BoxingSfx.warpIn();
+    }
+    if (!jjkIntroCues.land && jjkIntro >= 1.5) {
+      jjkIntroCues.land = true;
+      if (cpuWho === "SUKUNA") BoxingSfx.hit(false, true);
+    }
+    if (!jjkIntroCues.clash && jjkIntro >= 2.55) {
+      jjkIntroCues.clash = true;
+      BoxingSfx.bell(1);
+    }
+    if (jjkIntro >= JJK_INTRO_DURATION) {
+      phase = "fight";
+      $("hud").hidden = false;
+    }
   } else if (phase === "countdown") {
     const before = Math.ceil(countdown);
     countdown -= dt;
     if (countdown <= 0) {
       phase = "fight";
-      cue("FIGHT!", 0.5);
-      beep(760, 0.4);
+      if (isJujutsu()) {
+        cue(JUJUTSU_ROSTER[jujutsuSide].introQuote, 1.0, true);
+      } else {
+        cue("FIGHT!", 0.55);
+      }
+      BoxingSfx.bell(1);
     } else if (Math.ceil(countdown) !== before) {
       cue(String(Math.ceil(countdown)), 1);
-      beep(380);
+      BoxingSfx.countdown();
     }
   } else if (phase === "fight") {
     updateGuard();
     match.tick(dt);
-    if (match.state.players[1].windup && messageTime <= 0) cue("!", 0.22);
+    const [me, cpu] = match.state.players;
+    // Detect new punch launches for whoosh SFX across all modes (local, remote, Jujutsu).
+    match.state.players.forEach((p, idx) => {
+      if (p.punch && p.punch !== prevPunch[idx] && p.punch.elapsed < 0.08) {
+        BoxingSfx.whoosh(p.punch.action);
+      }
+      prevPunch[idx] = p.punch;
+    });
+    if (me.exhausted && !prevExhausted) BoxingSfx.exhausted();
+    prevExhausted = Boolean(me.exhausted);
+    if (cpu.windup > 0 && prevWindup <= 0) BoxingSfx.windup();
+    prevWindup = cpu.windup;
+
+    if (cpu.windup && messageTime <= 0 && !match.state.special?.domainWarn) cue("!", 0.22);
   } else if (phase === "ending") {
     // Finish the final swing visually after the scoring clock has stopped.
     for (const player of match.state.players) advancePunch(player, dt);
@@ -392,20 +595,44 @@ function render(now) {
   const state = match.state;
   const me = state.players[0];
   const label = phase !== "fight" ? "" :
-    me.guard ? "格擋中" : me.exhausted ? "體力耗盡，放下雙手" : "";
+    me.stun > 0 ? "資訊過載暈眩中！" :
+    me.guard ? (state.special?.domain?.owner === 1 || state.special?.domainWarn?.owner === 1 ? "簡易領域格擋中" : "格擋中") :
+    me.exhausted ? "體力耗盡，放下雙手" : "";
   if (guardState.textContent !== label) {
     guardState.textContent = label;
     guardState.hidden = !label;
-    guardState.classList.toggle("tired", me.exhausted);
+    guardState.classList.toggle("tired", Boolean(me.exhausted || me.stun > 0));
   }
   $("clock").textContent = String(Math.ceil(state.remaining)).padStart(2, "0");
   state.players.forEach((player, index) => {
-    meters[index * 2].value = player.hp;
-    meters[index * 2 + 1].value = player.stamina;
+    hpMeters[index].value = player.hp;
+    staMeters[index].value = player.stamina;
+    if (state.special) {
+      energyMeters[index].value = player.energy ?? 0;
+      const awk = Boolean(player.awakened || state.special.domain?.who === player.who);
+      if (awk !== prevAwakened[index]) {
+        prevAwakened[index] = awk;
+        drawJujutsuPortrait($(index === 0 ? "mine" : "other"), player.who, awk);
+      }
+    }
   });
+  if (state.special && phase === "fight") {
+    const canDomain = me.energy >= 100 && !state.special.domain && !state.special.domainWarn && me.stun <= 0;
+    domainBtn.hidden = !canDomain;
+  } else {
+    domainBtn.hidden = true;
+  }
   const home = phase === "home" || phase === "leaving";
-  draw(ctx, state, home ? myFace : opponentFace, elapsed, home, fall,
-    home ? profile.character : rival);
+  draw(
+    ctx,
+    state,
+    home ? myFace : opponentFace,
+    elapsed,
+    home,
+    fall,
+    home ? profile.character : rival,
+    phase === "jjk_intro" ? jjkIntro : null,
+  );
   renderId = requestAnimationFrame(render);
 }
 // Report first-frame failures to the loader before exposing the menu.

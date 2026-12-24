@@ -23,6 +23,10 @@ server.pid
 # 如果 Repo 是 Private 且想跟組員共享交接檔，可將下一行註解掉
 HANDOFF.md
 
+# Local demo music assets (not pushed to public repo)
+goodmusic.mp4
+frontend/boxing/goodmusic.mp4
+
 # OS & Editor files
 .DS_Store
 Thumbs.db

@@ -26,15 +26,20 @@ function stop() {
   button.textContent = "啟用 P1 鏡頭";
 }
 function connect() {
+  // The public gateway only forwards game sockets. Pose detection runs locally.
+  if (location.port === "8443") {
+    link.textContent = "體感辨識在本機執行";
+    return;
+  }
   const socket = new WebSocket(
     (location.protocol === "https:" ? "wss://" : "ws://") +
       location.host +
       "/ws/poc",
   );
   ws = socket;
-  link.textContent = "Pi 連線中";
+  link.textContent = "體感監控連線中";
   socket.onopen = () => {
-    if (ws === socket) link.textContent = "Pi 已連線";
+    if (ws === socket) link.textContent = "體感監控已連線";
   };
   const beat=setInterval(()=>{
     if(socket.readyState===WebSocket.OPEN)socket.send(JSON.stringify({type:"ping",t:performance.now()}))
@@ -45,7 +50,8 @@ function connect() {
     if(msg.type==="ack")link.textContent="Pi 已收到 "+msg.action+" · "+msg.total_actions
   }
   socket.onclose = () => {
-    clearInterval(beat);if (ws === socket) link.textContent = "Pi 已斷線，仍可本機遊玩";
+    clearInterval(beat);
+    if (ws === socket) link.textContent = "體感監控未連線，辨識仍在本機執行";
   };
 }
 function calibrate() {

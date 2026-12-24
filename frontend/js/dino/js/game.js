@@ -67,7 +67,26 @@ let mode = 1,
   theme = 0,
   rand = Math.random,
   // Online race: { socket, code, dino, countdown, sent... } while in a room.
-  online = null;
+  online = null,
+  lastLevel = 0,
+  lastCountNum = 0,
+  leaveHopSounded = false,
+  leaveBannerSounded = false;
+const sfx = window.DinoSfx;
+const soundToggle = $("soundToggle");
+function syncSoundButton() {
+  if (!soundToggle || !sfx) return;
+  const muted = sfx.isMuted();
+  soundToggle.textContent = muted ? "音效 關" : "音效 開";
+  soundToggle.classList.toggle("muted", muted);
+}
+if (soundToggle && sfx) {
+  syncSoundButton();
+  soundToggle.onclick = () => {
+    sfx.toggleMute();
+    syncSoundButton();
+  };
+}
 // Small deterministic PRNG. Both browsers seed it with the server's number.
 function seeded(seed) {
   let a = seed >>> 0;
@@ -508,6 +527,8 @@ function revive(j) {
   p.motion = p.key = false;
   p.jumpUntil = -1;
   p.until.star = t + 2;
+  burst(p, "powerup", 0, { key: "star", label: "復活無敵!" });
+  sfx?.revive();
   if (online) online.snapAt = -1;
 }
 function reviveButtons() {
@@ -533,6 +554,21 @@ function collect(p, j, key) {
     else players[1 - j].until.fog = t + powers.fog[2];
     p.sentFog = t + 1;
   } else p.until[key] = t + powers[key][2];
+  const labels = {
+    shield: "護盾啟動!",
+    magnet: "磁鐵 5s!",
+    star: "無敵 3s!",
+    ice: "冰凍減速!",
+    fog: "施放迷霧!",
+    double: "雙倍金幣!",
+  };
+  burst(p, "powerup", 0, { key, label: labels[key] || powers[key][0] });
+  if (!p.remote) sfx?.powerup(key);
+}
+function warnBlink(left) {
+  if (left > 1.25) return { warning: false, on: true };
+  const freq = left < 0.55 ? 42 : 24;
+  return { warning: true, on: reducedMotion.matches ? true : sin(clock * freq) > -0.15 };
 }
 function badge(key, x, y, scale) {
   const [, color, , pixels] = powers[key];
@@ -549,9 +585,31 @@ function badge(key, x, y, scale) {
 }
 function powerDisplay(p, h) {
   if (!p.alive) return;
+  if (active(p, "ice")) {
+    const left = p.until.ice - t;
+    const blink = warnBlink(left);
+    if (blink.on) {
+      c.save();
+      c.globalAlpha = blink.warning ? 0.55 : 0.85;
+      c.strokeStyle = "#80efff";
+      c.lineWidth = 10;
+      c.strokeRect(5, 5, 1190, h - 10);
+      if (!reducedMotion.matches) {
+        c.fillStyle = "#e6fbff";
+        for (let i = 0; i < 14; i++) {
+          const sx = ((i * 173 + clock * 42) % 1200);
+          const sy = ((i * 89 + clock * (70 + (i % 3) * 25)) % (h - 20)) + 10;
+          c.fillRect(Math.round(sx), Math.round(sy), 6, 6);
+        }
+      }
+      c.restore();
+    }
+  }
   if (active(p, "fog")) {
+    const left = p.until.fog - t;
+    const blink = warnBlink(left);
     c.save();
-    c.globalAlpha = Math.min(1, (p.until.fog - t) * 4);
+    c.globalAlpha = Math.min(1, left * 4) * (blink.warning && !blink.on ? 0.5 : 1);
     box(0, 71, 1200, h - 71, "#e9e1ff55");
     for (let i = 0; i < 18; i++) {
       const x = (i * 197 + (reducedMotion.matches ? 0 : clock * 85)) % 1550 - 350;
@@ -560,21 +618,46 @@ function powerDisplay(p, h) {
     c.restore();
   }
   let x = 25;
-  for (const [key, [label, color]] of Object.entries(powers)) {
+  for (const [key, [label, color, duration]] of Object.entries(powers)) {
     if (key === "shield" ? !p.shield : !active(p, key)) continue;
-    const width = key === "shield" ? 110 : 164;
-    box(x, h - 46, width, 39, ink, 0, color, 2);
-    badge(key, x + 21, h - 27, 0.55);
-    c.fillStyle = color;
-    c.font = "bold 21px system-ui";
-    c.fillText(label + (key === "shield" ? "" : " " + (p.until[key] - t).toFixed(1) + "s"), x + 43, h - 19);
+    const left = key === "shield" ? 99 : Math.max(0, p.until[key] - t);
+    const blink = key === "shield" ? { warning: false, on: true } : warnBlink(left);
+    if (blink.warning && !p.remote) sfx?.warnTick();
+    const width = key === "shield" ? 132 : 172;
+    const borderCol = blink.warning ? (blink.on ? "#ff685f" : cream) : color;
+    c.save();
+    if (blink.warning && !blink.on) c.globalAlpha = 0.55;
+    box(x, h - 50, width, 43, ink, 0, borderCol, blink.warning ? 3 : 2);
+    badge(key, x + 21, h - 30, 0.55);
+    c.fillStyle = blink.warning && blink.on ? "#fff2c6" : color;
+    c.font = "bold 20px system-ui";
+    c.fillText(
+      key === "shield" ? label + " ON" : label + " " + left.toFixed(1) + "s",
+      x + 43,
+      h - 23,
+    );
+    // Live shrinking duration bar on timed items; subtle cyan shimmer bar on shield.
+    const barW = width - 12;
+    if (duration > 0) {
+      const ratio = Math.max(0, Math.min(1, left / duration));
+      c.fillStyle = "#191124";
+      c.fillRect(x + 6, h - 14, barW, 5);
+      c.fillStyle = blink.warning ? "#ff685f" : color;
+      c.fillRect(x + 6, h - 14, Math.round(barW * ratio), 5);
+    } else {
+      const pulse = 0.55 + 0.45 * sin(clock * 6);
+      c.fillStyle = color;
+      c.globalAlpha *= pulse;
+      c.fillRect(x + 6, h - 14, barW, 4);
+    }
+    c.restore();
     x += width + 10;
   }
   if (p.sentFog > t) {
-    box(x,h - 46,158,39,ink);
+    box(x,h - 50,158,43,ink,0,"#d8cafa",2);
     c.font = "bold 20px system-ui";
     c.fillStyle = cream;
-    c.fillText("已施放迷霧", x + 23, h - 19);
+    c.fillText("已施放迷霧", x + 23, h - 22);
   }
 }
 // Effects use elapsed animation time and never consume the shared course RNG.
@@ -587,8 +670,59 @@ function effects(p, y, k) {
     c.globalAlpha = 1 - age * age;
     if (fx.type === "coin" || fx.type === "double") {
       const top = y - k * fx.height - 32 - age * 44;
-      text(fx.type === "double" ? "+20" : "+10", 271, top + 3, 30, ink);
-      text(fx.type === "double" ? "+20" : "+10", 269, top, 30, gold);
+      const sz = fx.type === "double" ? 36 : 30;
+      text(fx.type === "double" ? "+20" : "+10", 271, top + 3, sz, ink);
+      text(fx.type === "double" ? "+20" : "+10", 269, top, sz, fx.type === "double" ? "#fff59e" : gold);
+    } else if (fx.type === "powerup") {
+      const col = powers[fx.meta?.key]?.[1] || gold;
+      const top = y - k * 140 - age * 54;
+      c.font = "bold 24px system-ui";
+      c.fillStyle = ink;
+      c.fillText(fx.meta?.label || "", 190, top + 3);
+      c.fillStyle = col;
+      c.fillText(fx.meta?.label || "", 188, top);
+      c.strokeStyle = col;
+      c.lineWidth = 5 * (1 - age);
+      c.beginPath();
+      c.arc(240, y - k * 72, (48 + age * 120) * k, 0, PI * 2);
+      c.stroke();
+      for (let i = 0; i < 10; i++) {
+        const a = (PI * 2 * i) / 10 + age * 1.4;
+        const r = (36 + age * 95) * k;
+        c.fillStyle = i % 2 ? cream : col;
+        c.fillRect(240 + cos(a) * r - 4, y - k * 72 + sin(a) * r - 4, 8, 8);
+      }
+    } else if (fx.type === "shield_break") {
+      // Dramatic shield shatter with flashing cyan shockwave + shards + label.
+      if (age < 0.4 && sin(age * 45) > -0.2) {
+        c.strokeStyle = "#73cdff";
+        c.lineWidth = 12;
+        c.strokeRect(4, 4, 1192, 660 / mode - 8);
+      }
+      c.strokeStyle = sin(age * 40) > 0 ? "#bafaff" : "#73cdff";
+      c.lineWidth = 8 * (1 - age);
+      c.beginPath();
+      c.arc(240, y - k * 72, (70 + age * 155) * k, 0, PI * 2);
+      c.stroke();
+      for (let i = 0; i < 18; i++) {
+        const a = (PI * 2 * i) / 18;
+        const r = (52 + age * 165) * k;
+        c.fillStyle = ["#73cdff", "#bafaff", cream][i % 3];
+        c.fillRect(240 + cos(a) * r - 5, y - k * 72 + sin(a) * r - 5 + age * age * 46, 10, 10);
+      }
+      const top = y - k * 145 - age * 48;
+      c.font = "bold 26px system-ui";
+      c.fillStyle = ink;
+      c.fillText("護盾破裂!", 186, top + 3);
+      c.fillStyle = "#bafaff";
+      c.fillText("護盾破裂!", 184, top);
+    } else if (fx.type === "star_smash") {
+      for (let i = 0; i < 12; i++) {
+        const a = (PI * 2 * i) / 12 + age * 2;
+        const r = (30 + age * 130) * k;
+        c.fillStyle = i % 2 ? gold : cream;
+        c.fillRect(240 + cos(a) * r - 4, y - k * 65 + sin(a) * r - 4, 9, 9);
+      }
     } else {
       const hit = fx.type === "hit";
       if (hit && age < 0.32) {
@@ -607,10 +741,11 @@ function effects(p, y, k) {
     c.restore();
   }
 }
-function burst(p, type, height = 0) {
-  if (reducedMotion.matches) return;
+function burst(p, type, height = 0, meta = null) {
+  if (reducedMotion.matches && type !== "powerup" && type !== "shield_break") return;
   p.fx = p.fx.filter(f => clock - f.at < f.life);
-  p.fx.push({type, height, at: clock, life: type === "land" ? 0.25 : 0.52});
+  const life = type === "land" ? 0.25 : type === "powerup" || type === "shield_break" ? 0.78 : 0.52;
+  p.fx.push({type, height, meta, at: clock, life});
 }
 function lane(index) {
   const menu = state === "menu",
@@ -654,12 +789,29 @@ function lane(index) {
       });
     }
     if (p.drop && p.alive) {
-      const {key, x} = p.drop, py = y - 87 * k + sin(clock * 5) * 4;
+      const {key, x} = p.drop, py = y - 87 * k + sin(clock * 6) * 6;
+      const dropCol = powers[key][1];
+      if (!reducedMotion.matches) {
+        c.save();
+        const pulse = 0.55 + 0.45 * sin(clock * 8);
+        c.strokeStyle = dropCol;
+        c.globalAlpha = 0.35 + pulse * 0.45;
+        c.lineWidth = 4;
+        c.beginPath();
+        c.arc(Math.round(x), Math.round(py), 34 + pulse * 7, 0, PI * 2);
+        c.stroke();
+        c.fillStyle = cream;
+        for (let s = 0; s < 4; s++) {
+          const ang = clock * 3.5 + (s * PI) / 2;
+          c.fillRect(Math.round(x + cos(ang) * 38) - 2, Math.round(py + sin(ang) * 38) - 2, 5, 5);
+        }
+        c.restore();
+      }
       badge(key, x, py, 1);
-      box(x - 32, py - 61, 64, 29, ink);
-      c.fillStyle = powers[key][1];
+      box(x - 32, py - 63, 64, 29, ink, 0, dropCol, 2);
+      c.fillStyle = dropCol;
       c.font = "bold 19px system-ui";
-      c.fillText(powers[key][0], x - 19, py - 40);
+      c.fillText(powers[key][0], x - 19, py - 42);
     }
     if (p.alive) {
       oval(240, y, 76 * k, 9 * k, "#61233e4d");
@@ -674,10 +826,67 @@ function lane(index) {
             "#fff0b7aa",
           );
         }
-      if (p.shield || active(p, "star")) {
-        const star = active(p, "star");
-        oval(240, y - k * (p.y + 73), 115*k, 109*k, star ? "#ffee6b44" : "#57dcff40",
-          star ? gold : "#bafaff", 5);
+      const cy = y - k * (p.y + 73);
+      // Magnet inward pulse rings (blink in final 1.25s).
+      if (active(p, "magnet")) {
+        const mb = warnBlink(p.until.magnet - t);
+        if (mb.on) {
+          c.save();
+          c.strokeStyle = "#ff798c";
+          c.lineWidth = 3;
+          for (let r = 0; r < 2; r++) {
+            const prog = (clock * 1.6 + r * 0.5) % 1;
+            const rad = (1 - prog) * 145 * k + 35 * k;
+            c.globalAlpha = prog * (mb.warning ? 0.9 : 0.65);
+            c.beginPath();
+            c.arc(240, cy, rad, 0, PI * 2);
+            c.stroke();
+          }
+          c.restore();
+        }
+      }
+      // Double-coin orbiting golden glints (blink in final 1.25s).
+      if (active(p, "double")) {
+        const db = warnBlink(p.until.double - t);
+        if (db.on) {
+          c.save();
+          for (let s = 0; s < 5; s++) {
+            const ang = clock * 4.5 + (s * PI * 2) / 5;
+            c.fillStyle = s % 2 ? "#fff49e" : "#ffc056";
+            c.fillRect(240 + cos(ang) * 96 * k - 3, cy + sin(ang) * 70 * k - 3, 7, 7);
+          }
+          c.restore();
+        }
+      }
+      // Shield & Star energy aura (Star blinks urgently in final 1.25s).
+      const hasStar = active(p, "star");
+      if (p.shield || hasStar) {
+        const sb = hasStar ? warnBlink(p.until.star - t) : { warning: false, on: true };
+        if (sb.on || p.shield) {
+          const drawStar = hasStar && sb.on;
+          const pulse = 1 + 0.045 * sin(clock * (drawStar ? 14 : 6));
+          oval(
+            240,
+            cy,
+            115 * k * pulse,
+            109 * k * pulse,
+            drawStar ? "#ffee6b4c" : "#57dcff40",
+            drawStar ? (sb.warning ? "#fff7c0" : gold) : "#bafaff",
+            drawStar ? 6 : 5,
+          );
+          if (!reducedMotion.matches) {
+            c.save();
+            c.strokeStyle = drawStar ? "#fff8ba" : "#d8fbff";
+            c.lineWidth = 4;
+            for (let arcIdx = 0; arcIdx < 2; arcIdx++) {
+              const a0 = clock * (drawStar ? 6.5 : 3.2) + arcIdx * PI;
+              c.beginPath();
+              c.arc(240, cy, 102 * k * pulse, a0, a0 + 0.95);
+              c.stroke();
+            }
+            c.restore();
+          }
+        }
       }
       runner(p.i, 240, y - p.y * k, k, t * 15, p.y > 0, p.crouch());
     } else {
@@ -757,9 +966,12 @@ function start(n, round = null) {
   mode = n;
   state = "play";
   spawn = t = d = 0;
+  lastLevel = 0;
+  lastCountNum = 0;
   previousType = -1;
   obstacleIndex = 0;
   items = [];
+  if (!online) sfx?.startBgm();
   players = Array.from({ length: n }, (_, j) => ({
     name: online?.names?.[j] || (j === 0 ? window.Arcade?.player().name : null)
       || (online ? (j ? "對手" : "你") : "P" + (j + 1)),
@@ -795,6 +1007,7 @@ function tryJump(p) {
   if (p.jumpUntil < t || p.y || p.v || p.crouch()) return;
   p.jumpUntil = -1;
   p.v = 890;
+  if (!p.remote) sfx?.jump();
   if (online && !p.remote) send({ type: "input", action: "jump" });
 }
 function input(j, a, source = "motion") {
@@ -815,10 +1028,12 @@ function pause() {
   if (state === "pause") {
     state = "play";
     $("dialog").hidden = true;
+    sfx?.startBgm();
     return;
   }
   if (state !== "play") return;
   state = "pause";
+  sfx?.stopBgm();
   $("dialog").hidden = false;
   $("title").textContent = "遊戲暫停";
   $("result").textContent = "跳過地面障礙，蹲下閃避翼龍";
@@ -832,6 +1047,9 @@ const BANNER_AT = 0.85;
 const LEAVE_END = 1.95;
 function leaveMenu(n) {
   if (state !== "menu" || leaving) return;
+  sfx?.unlock();
+  leaveHopSounded = false;
+  leaveBannerSounded = false;
   leaving = { n, t: 0, request: n === 1 ? requestSolo() : null };
   $("menu").classList.add("leaving");
 }
@@ -843,6 +1061,14 @@ function menuHop() {
 function leaveStep(dt) {
   if (!leaving) return;
   leaving.t += dt;
+  if (!leaveHopSounded && leaving.t >= HOP_START) {
+    leaveHopSounded = true;
+    sfx?.jump();
+  }
+  if (!leaveBannerSounded && leaving.t >= BANNER_AT) {
+    leaveBannerSounded = true;
+    sfx?.countdown(true);
+  }
   if (leaving.t < LEAVE_END) return;
   const { n, request } = leaving;
   leaving = null;
@@ -874,6 +1100,7 @@ $("resume").onclick = () => {
   else start(mode);
 };
 $("home").onclick = () => {
+  sfx?.stopBgm();
   saveSolo = replay = null;
   $("resume").disabled = false;
   leave();
@@ -932,6 +1159,7 @@ function podium(results, labels) {
 }
 function end() {
   if (online) return;
+  sfx?.stopBgm();
   state = "over";
   $("pause").hidden = true;
   $("dialog").hidden = false;
@@ -941,8 +1169,12 @@ function end() {
     localStorage.dinoPixel = high;
   } catch {}
   if (mode === 2) {
-    podium(players.map(p => ({ticks: Math.floor(p.time * 10), coins: earned(p), bonus: p.bonus})), players.map(p => p.name));
+    const res = players.map(p => ({ticks: Math.floor(p.time * 10), coins: earned(p), bonus: p.bonus}));
+    podium(res, players.map(p => p.name));
+    const diff = res[0].ticks - res[1].ticks || res[0].coins - res[1].coins;
+    sfx?.result(diff === 0 ? "draw" : "win");
   } else {
+    sfx?.result("lose");
     $("title").textContent = "遊戲結束";
     $("result").textContent = scores[0] + " 分　·　" + "收集 " + earned(players[0]) + " 枚金幣";
     const round = saveSolo;
@@ -1010,6 +1242,19 @@ function step(dt) {
     k = mode === 1 ? 1 : 0.64;
   t += dt;
   d += v * dt;
+  const curLevel = levelAt(t);
+  if (curLevel > lastLevel) {
+    lastLevel = curLevel;
+    sfx?.levelUp();
+  }
+  const p0 = players[0];
+  if (p0 && sfx) {
+    sfx.setBgmState({
+      speedRatio: v / 430,
+      star: active(p0, "star"),
+      ice: active(p0, "ice"),
+    });
+  }
   // Schedule by elapsed game time so both lanes see the first flyer at 5s.
   if (select[2].selectedIndex === 4) theme = Math.floor(t / 35) % 4;
   if (t + 1e-9 >= spawn) {
@@ -1054,7 +1299,10 @@ function step(dt) {
     p.y = Math.max(0, p.y + p.v * dt);
     if (!p.y) {
       p.v = 0;
-      if (airborne) burst(p, "land");
+      if (airborne) {
+        burst(p, "land");
+        if (!p.remote) sfx?.land();
+      }
       tryJump(p);
     }
     for (const item of items) {
@@ -1072,6 +1320,7 @@ function step(dt) {
           if (!p.remote) {
             p.coins++;
             if (doubled) p.bonus++;
+            sfx?.coin(doubled);
           }
           burst(p, doubled ? "double" : "coin", q.height);
         }
@@ -1085,8 +1334,13 @@ function step(dt) {
       ) {
         if (p.shield || active(p, "star")) {
           item.blocked[j] = true;
-          if (!active(p, "star")) p.shield = false;
-          burst(p, "land");
+          if (!active(p, "star")) {
+            p.shield = false;
+            burst(p, "shield_break");
+            sfx?.shieldBreak();
+          } else {
+            burst(p, "star_smash");
+          }
           continue;
         }
         p.alive = false;
@@ -1095,6 +1349,7 @@ function step(dt) {
           if (online) online.snapAt = -1;
         }
         burst(p, "hit");
+        sfx?.hit();
         break;
       }
     }
@@ -1212,6 +1467,7 @@ function connect(first) {
       const p = players[1];
       if (msg.action === "fog" && state === "play" && players[0].alive) {
         players[0].until.fog = t + powers.fog[2];
+        sfx?.powerup("fog");
       }
       if (!p || !p.alive) return;
       if (msg.action === "jump" && !p.y) p.v = 890;
@@ -1249,6 +1505,7 @@ function connect(first) {
         burst(p, "hit");
       }
     } else if (msg.type === "over") {
+      sfx?.stopBgm();
       const [mine, theirs] = msg.scores;
       high = Math.max(high, mine);
       try {
@@ -1258,7 +1515,14 @@ function connect(first) {
       $("dialog").hidden = false;
       $("title").textContent = mine === theirs ? "平手" : mine > theirs ? "你贏了！" : "對手獲勝";
       $("result").textContent = "你　" + mine + " 分　／　對手　" + theirs + " 分";
-      if (msg.results) podium(msg.results, players.map(p => p.name));
+      let outcome = mine === theirs ? "draw" : mine > theirs ? "win" : "lose";
+      if (msg.results) {
+        podium(msg.results, players.map(p => p.name));
+        const [a, b] = msg.results;
+        const diff = a.ticks - b.ticks || a.coins - b.coins;
+        outcome = diff === 0 ? "draw" : diff > 0 ? "win" : "lose";
+      }
+      sfx?.result(outcome);
       if (msg.record) $("result").textContent += "　·　" + Arcade.message(msg.record);
       $("resume").textContent = "再玩一次";
       $("resume").disabled = false;
@@ -1270,6 +1534,7 @@ function connect(first) {
   };
 }
 function gone(reason) {
+  sfx?.stopBgm();
   $("podium").hidden = true;
   leave();
   mode = 1;
@@ -1320,10 +1585,17 @@ function countdown(now) {
     state = "play";
     online.duck = online.dead = undefined;
     online.snapAt = undefined;
+    sfx?.countdown(true);
+    sfx?.startBgm();
     return;
   }
+  const num = Math.ceil(left / 1000);
+  if (num !== lastCountNum) {
+    lastCountNum = num;
+    sfx?.countdown(false);
+  }
   box(500, 270, 200, 120, ink, 0, gold, 4);
-  text(String(Math.ceil(left / 1000)), 568, 365, 130, gold);
+  text(String(num), 568, 365, 130, gold);
   box(470, 404, 260, 50, ink, 0, gold, 4);
   text("金框是你", 520, 440, 30, gold);
 }

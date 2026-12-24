@@ -27,6 +27,24 @@ footer {
   font-size: 14px;
   letter-spacing: 1px;
 }
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+#soundToggle {
+  background: #ffe08a;
+  box-shadow:
+    inset 0 3px #fff5bd,
+    0 4px #a9504c;
+}
+#soundToggle.muted {
+  background: #8c7ca3;
+  color: #f6efff;
+  box-shadow:
+    inset 0 3px #b7a7cc,
+    0 4px #45385c;
+}
 header a,
 i {
   color: #ffd052;

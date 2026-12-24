@@ -4,21 +4,23 @@
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <link rel="icon" href="data:," />
   <title>Pixel Boxing · Pi-Motion Arcade</title>
-  <link rel="stylesheet" href="./boxing/style.css?v=4" />
+  <link rel="stylesheet" href="./boxing/style.css?v=8" />
   <!-- Pin the entire module graph, including imports shared by the editor and HUD. -->
   <script type="importmap">
     {
       "imports": {
-        "./boxing/main.js": "./boxing/main.js?v=4",
-        "./boxing/art.js": "./boxing/art.js?v=4",
-        "./boxing/portrait.js": "./boxing/portrait.js?v=4",
-        "./boxing/editor.js": "./boxing/editor.js?v=4",
-        "./boxing/online.js": "./boxing/online.js?v=4",
-        "./boxing/network.js": "./boxing/network.js?v=4",
-        "./boxing/match.js": "./boxing/match.js?v=4",
-        "./boxing/camera.js": "./boxing/camera.js?v=4",
-        "./js/boxing_motion.js": "./js/boxing_motion.js?v=4",
-        "./js/pose_tracker.js": "./js/pose_tracker.js?v=4"
+        "./boxing/main.js": "./boxing/main.js?v=8",
+        "./boxing/art.js": "./boxing/art.js?v=8",
+        "./boxing/portrait.js": "./boxing/portrait.js?v=8",
+        "./boxing/editor.js": "./boxing/editor.js?v=8",
+        "./boxing/online.js": "./boxing/online.js?v=8",
+        "./boxing/network.js": "./boxing/network.js?v=8",
+        "./boxing/match.js": "./boxing/match.js?v=8",
+        "./boxing/camera.js": "./boxing/camera.js?v=8",
+        "./boxing/sfx.js": "./boxing/sfx.js?v=8",
+        "./boxing/jujutsu.js": "./boxing/jujutsu.js?v=8",
+        "./js/boxing_motion.js": "./js/boxing_motion.js?v=8",
+        "./js/pose_tracker.js": "./js/pose_tracker.js?v=8"
       }
     }
   </script>
@@ -40,16 +42,19 @@
         <div>
           <canvas id="mine"></canvas><b id="name">KAI</b
           ><meter max="100" value="100"></meter
-          ><meter max="100" value="100"></meter>
+          ><meter max="100" value="100"></meter
+          ><meter class="energy" max="100" value="0" hidden></meter>
         </div>
         <strong id="clock">60</strong>
         <div>
           <canvas id="other"></canvas><b id="rival">JIM · CPU</b
           ><meter max="100" value="100"></meter
-          ><meter max="100" value="100"></meter>
+          ><meter max="100" value="100"></meter
+          ><meter class="energy" max="100" value="0" hidden></meter>
         </div>
       </div>
       <span id="guard-state" hidden></span>
+      <button id="domain-btn" type="button" hidden>⚡ 領域展開 [Space / 雙手結印]</button>
       <output id="cue"></output>
       <div id="boot">
         <p id="boot-status" role="status">正在載入拳擊擂台…</p>
@@ -58,6 +63,7 @@
       <div id="home" hidden>
         <h1>PIXEL<br /><span>BOXING</span></h1>
         <button class="primary" id="start">▶　開始對練</button>
+        <button class="special" id="jujutsu">⚡ 12/24 限定｜最強對決</button>
         <button id="host">建立房間</button>
         <button id="join">加入房間</button>
         <button id="edit">畫我的臉</button>
@@ -65,6 +71,7 @@
       </div>
       <div id="finish" hidden>
         <h2 id="result"></h2>
+        <p id="quote" hidden></p>
         <p id="stats"></p>
         <button class="primary" id="again">再戰一場</button
         ><button id="back">回主選單</button>
@@ -76,6 +83,17 @@
       ><button data-key="d"><kbd>D</kbd> 右拳</button
       ><span id="mode">鍵盤模式</span>
     </footer>
+    <aside id="motion-monitor" hidden>
+      <div id="monitor-slot"></div>
+      <div class="monitor-info">
+        <strong id="motion-live-status">● 體感已啟用 · 待機</strong>
+        <div class="monitor-actions">
+          <button id="recalibrate" type="button">重新校準</button>
+          <button id="toggle-cam-view" type="button">隱藏畫面</button>
+          <button id="stop-motion-bar" type="button">關閉體感</button>
+        </div>
+      </div>
+    </aside>
   </main>
   <dialog id="studio">
     <h2>畫我的臉</h2>
@@ -130,8 +148,10 @@
   </dialog>
   <dialog id="setup">
     <h2>體感設定</h2>
-    <div class="feed">
-      <video muted playsinline></video><canvas id="bones"></canvas>
+    <div id="setup-feed-host">
+      <div class="feed">
+        <video muted playsinline></video><canvas id="bones"></canvas>
+      </div>
     </div>
     <p id="status" role="status" aria-live="polite">請讓雙肩和雙手腕入鏡，再按開始校準。</p>
     <select id="device" aria-label="攝影機">
@@ -142,7 +162,25 @@
     ><button id="keyboard">使用鍵盤</button>
     <button class="primary" id="ready" disabled>啟用體感</button>
   </dialog>
-  <script src="/arcade/player.js?v=4"></script>
+  <dialog id="jujutsu-dialog">
+    <p class="jjk-badge">12/24 SHINJUKU SHOWDOWN · LIMITED</p>
+    <h2>最強對決：五條悟 vs 兩面宿儺</h2>
+    <p class="jjk-desc">連擊 3 拳或防反必出「黑閃」· 咒力滿 100% 按 Space 或體感雙手格擋 1 秒發動「領域展開」！</p>
+    <div class="jjk-cards">
+      <button type="button" class="jjk-pick gojo" id="pick-gojo-btn">
+        <canvas id="pick-gojo" width="120" height="120"></canvas>
+        <strong>五條悟 · 現代最強</strong>
+        <span>領域：無量空處 ＋ 虛式·茈</span>
+      </button>
+      <button type="button" class="jjk-pick sukuna" id="pick-sukuna-btn">
+        <canvas id="pick-sukuna" width="120" height="120"></canvas>
+        <strong>兩面宿儺 · 詛咒之王</strong>
+        <span>領域：伏魔御廚子 ＋ 解與捌</span>
+      </button>
+    </div>
+    <button id="jujutsu-cancel" type="button">返回</button>
+  </dialog>
+  <script src="/arcade/player.js?v=8"></script>
   <script type="module">
     const retry = document.getElementById("retry");
     const status = document.getElementById("boot-status");

@@ -1,6 +1,14 @@
 import { IMPACT, PUNCH_DURATION } from "./match.js";
 
 import { boxer, drawHead, drawFace, loadSprite, portrait as headPortrait } from "./portrait.js";
+import {
+  drawJujutsuRing,
+  drawJujutsuOpponent,
+  drawJujutsuBackdrop,
+  drawJujutsuOverlay,
+  drawJujutsuIntro,
+  getJujutsuGloveFilter,
+} from "./jujutsu.js";
 export { createFace, expression } from "./portrait.js";
 
 const [ring, gloves] = await Promise.all([loadSprite("ring.png"), loadSprite("gloves.png")]);
@@ -265,55 +273,69 @@ function extension(player, side) {
   return Math.cos((Math.PI / 2) * ((t - IMPACT) / (PUNCH_DURATION - IMPACT)));
 }
 
-export function draw(ctx, state, face, time, home, fall, rival = "JIM") {
+export function draw(ctx, state, face, time, home, fall, rival = "JIM", jjkIntroTime = null) {
+  if (jjkIntroTime !== null && state.special) {
+    drawJujutsuIntro(ctx, state, jjkIntroTime, ring);
+    return;
+  }
   const [me, cpu] = state.players;
+  const special = !home ? state.special : null;
   const bob = Math.sin(time * 5) * 3;
   ctx.save();
-  if (me.hurt) ctx.translate(Math.sin(time * 85) * me.hurt * 24, me.hurt * 18);
+  const shake = Math.max(me.hurt || 0, special?.shake || 0);
+  if (shake) ctx.translate(Math.sin(time * 85) * shake * 24, Math.cos(time * 72) * shake * 16);
   if (!me.hp) {
     ctx.translate(480, 270);
     ctx.rotate(fall * 0.24);
     ctx.scale(1.3, 1.3);
     ctx.translate(-480, -270);
   }
-  ctx.drawImage(ring, -8, -5, 976, 550);
-  ctx.save();
-  ctx.translate(home ? 663 : 480, 475);
-  ctx.fillStyle = "#29123d90";
-  ctx.beginPath();
-  ctx.ellipse(0, 0, 161, 15, 0, 0, Math.PI * 2);
-  ctx.fill();
-  if (!cpu.hp) ctx.rotate(fall * 1.53);
-  ctx.scale(0.3, 0.3 + bob * 0.002 - cpu.hurt * 0.1);
-  ctx.translate(-600 + cpu.hurt * 160, -1312);
-  // Lean into the punch: lunge toward the camera and turn the shoulders.
-  const punchSide = cpu.punch ? (cpu.punch.action === "PUNCH_R" ? -1 : 1) : 0;
-  const lunge = punchSide ? extension(cpu, -punchSide) : 0;
-  if (lunge) {
-    ctx.translate(600, 1100);
-    ctx.rotate(-punchSide * 0.05 * lunge);
-    ctx.scale(1 + 0.07 * lunge, 1 + 0.07 * lunge);
-    ctx.translate(-600, -1100);
-  }
-  ctx.save();
-  ctx.clip(torso);
-  body(ctx, face, rival);
-  ctx.restore();
-  // Draw the extended glove last so the resting glove stays behind it.
-  const frontSide = cpu.punch?.action === "PUNCH_R" ? -1 : 1;
-  for (const side of [-frontSide, frontSide]) {
-    const reach = extension(cpu, -side);
-    const distance = cpu.guard ? 146 : 325 - reach * 210;
-    const y = cpu.guard ? 280 : 330 + bob * 4 + cpu.windup * 110 - reach * 70;
-    if (reach > 0 && !cpu.guard) {
-      strikeArm(ctx, side, reach, y + reach * 70, 305 + reach * 60);
-      continue;
+  if (special) {
+    drawJujutsuRing(ctx, ring);
+    drawJujutsuBackdrop(ctx, state, time);
+    drawJujutsuOpponent(ctx, state, time, fall, extension);
+  } else {
+    ctx.drawImage(ring, -8, -5, 976, 550);
+    ctx.save();
+    ctx.translate(home ? 663 : 480, 475);
+    ctx.fillStyle = "#29123d90";
+    ctx.beginPath();
+    ctx.ellipse(0, 0, 161, 15, 0, 0, Math.PI * 2);
+    ctx.fill();
+    if (!cpu.hp) ctx.rotate(fall * 1.53);
+    ctx.scale(0.3, 0.3 + bob * 0.002 - cpu.hurt * 0.1);
+    ctx.translate(-600 + cpu.hurt * 160, -1312);
+    // Lean into the punch: lunge toward the camera and turn the shoulders.
+    const punchSide = cpu.punch ? (cpu.punch.action === "PUNCH_R" ? -1 : 1) : 0;
+    const lunge = punchSide ? extension(cpu, -punchSide) : 0;
+    if (lunge) {
+      ctx.translate(600, 1100);
+      ctx.rotate(-punchSide * 0.05 * lunge);
+      ctx.scale(1 + 0.07 * lunge, 1 + 0.07 * lunge);
+      ctx.translate(-600, -1100);
     }
-    opponentArm(ctx, side, distance, y, reach, cpu.guard);
-    glove(ctx, side, 600 + side * distance, y, 305 + reach * 295, false, reach);
+    ctx.save();
+    ctx.clip(torso);
+    body(ctx, face, rival);
+    ctx.restore();
+    // Draw the extended glove last so the resting glove stays behind it.
+    const frontSide = cpu.punch?.action === "PUNCH_R" ? -1 : 1;
+    for (const side of [-frontSide, frontSide]) {
+      const reach = extension(cpu, -side);
+      const distance = cpu.guard ? 146 : 325 - reach * 210;
+      const y = cpu.guard ? 280 : 330 + bob * 4 + cpu.windup * 110 - reach * 70;
+      if (reach > 0 && !cpu.guard) {
+        strikeArm(ctx, side, reach, y + reach * 70, 305 + reach * 60);
+        continue;
+      }
+      opponentArm(ctx, side, distance, y, reach, cpu.guard);
+      glove(ctx, side, 600 + side * distance, y, 305 + reach * 295, false, reach);
+    }
+    ctx.restore();
   }
-  ctx.restore();
   if (!home) {
+    ctx.save();
+    if (special) ctx.filter = getJujutsuGloveFilter(me.who);
     for (const side of [-1, 1]) {
       const reach = extension(me, side);
       const x = 480 + side * (me.guard ? 128 : 314 - reach * 286 + 32 * reach * (1 - reach));
@@ -322,19 +344,23 @@ export function draw(ctx, state, face, time, home, fall, rival = "JIM") {
         : 445 + bob - reach * 281 + (!me.hp ? fall * 260 : 0);
       glove(ctx, side, x, y, 288 - reach * 90, true, reach);
     }
+    ctx.restore();
     if (me.hurt) {
       ctx.fillStyle = "rgba(255,35,67," + me.hurt + ")";
       ctx.fillRect(0, 0, 960, 540);
     }
     const flash = Math.max(me.block, cpu.block, cpu.hurt);
     if (flash) {
+      ctx.save();
       ctx.translate(480, me.block ? 265 : 189);
       ctx.fillStyle = cpu.hurt ? "#fff9c9" : "#ffdf39";
       for (let i = 0; i < 12; i++) {
         ctx.rotate(Math.PI / 6);
         ctx.fillRect(0, 130 - flash * 320, 6, flash * 180);
       }
+      ctx.restore();
     }
+    if (special) drawJujutsuOverlay(ctx, state, time);
   }
   ctx.restore();
 }
