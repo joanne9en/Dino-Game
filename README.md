@@ -4,7 +4,7 @@
  
 > **🎮 公開遊玩網址（免裝 Tailscale，打開瀏覽器即玩）**：https://3group-pi.tail627855.ts.net:8443/
  
-[系統架構](#architecture) · [體感辨識](#motion) · [雙人連線](#multiplayer) · [組員分工](#team) · [LSA 課程技術應用](#lsa) · [遊戲入口與玩法](#play) · [如何開始與復刻教學](#install) · [樹莓派部署](#deploy)
+[系統架構](#architecture) · [體感辨識](#motion) · [雙人連線](#multiplayer) · [組員分工](#team) · [LSA 課程技術應用](#lsa) · [遊戲入口與玩法](#play) · [如何開始與復刻教學](#install) · [樹莓派部署](#deploy) · [後台程式與判定邏輯](#backend)
  
 <a id="architecture"></a>
  
@@ -338,6 +338,40 @@ sudo tailscale serve --bg 8000
 > ssh -N -L 127.0.0.1:8000:127.0.0.1:8000 pi@<pi-tailscale-ip>
 > ```
 > 再於本機瀏覽器開啟 `http://localhost:8000`。
+ 
+---
+ 
+<a id="backend"></a>
+ 
+## 後台程式架構與判定邏輯（程式碼檢視摘要）
+ 
+為了確認後端實際運作與資料流向（避免 AI 產出程式碼出現邏輯漏洞或暗藏資料外傳），我們逐檔檢視了 `backend/` 下的 4 支 Python 程式。整個後端**沒有任何對外發送網路請求的程式碼**（未匯入 `requests`、`httpx`、`urllib` 等外連模組），所有對戰房間僅存在記憶體、戰績僅寫入樹莓派本機 SQLite，玩家瀏覽器 Token 亦經 SHA-256 雜湊後才儲存，不會將任何資訊回傳給第三方。
+ 
+### 1. 後端 4 支核心程式職責
+ 
+| 檔案 | 主要職責 | 提供的端點／核心函式 |
+| --- | --- | --- |
+| [backend/main.py](backend/main.py) | FastAPI 應用入口、啟動時初始化資料庫、讀取樹莓派硬體狀態，以及本機開發時的靜態檔託管。 | `GET /api/health`（呼叫 `read_pi_metrics()`）、`WS /ws/poc`（體感測試延遲量測與動作計數） |
+| [backend/rooms.py](backend/rooms.py) | 管理四位數邀請碼雙人房間（上限 100 房、單筆訊息上限 24 KB），負責拳擊即時權威模擬與恐龍雙人狀態轉發／結算。 | `WS /ws/{game}`（`boxing` / `dino`）、`BoxingMatch`、`Room` |
+| [backend/dino.py](backend/dino.py) | 恐龍跑酷的伺服器端決定性重播引擎，依開局種子與玩家操作序列重算存活時間、碰撞、金幣與道具，防止前端竄改分數。 | `Race.advance()`、`Race.step()`、`seeded()` |
+| [backend/records.py](backend/records.py) | 管理 SQLite 資料庫（`players`、`boxers`、`results` 三張表）、Token SHA-256 身分驗證、手繪頭像存取與排行榜查詢。 | `PUT /api/player`、`GET/PUT /api/me/boxer`、`POST /api/dino/solo`、`GET /api/leaderboard`、`GET /api/me` |
+ 
+### 2. 拳擊後端判定邏輯（`backend/rooms.py` — `BoxingMatch`）
+ 
+線上拳擊由樹莓派以 **30 Hz（每 1/30 秒一個 tick）** 執行權威模擬，玩家端只送出 `PUNCH_L`、`PUNCH_R`、`GUARD`、`IDLE`：
+ 
+- **出拳與冷卻**：非格擋、非力竭且體力 ≥ 10 時才能出拳；左右拳共用 `0.5 秒` 冷卻（`PUNCH_COOLDOWN`），每次出拳先扣 `10` 點體力，揮拳總長 `0.4 秒`（`PUNCH_DURATION`）。
+- **命中瞬間判定**：在揮拳經過 `0.16 秒`（`IMPACT`）的時間點觸發 `hit()`。若對手當下處於 `guard = True`，則判定格擋成功（不扣血、額外扣 `30` 點體力 `BLOCK_COST`）；否則對手扣 `10` 點血量。
+- **格擋與體力回復**：持續格擋每秒消耗 `8` 點體力，體力歸零會進入 `exhausted` 力竭狀態並強制解除格擋，直到收到 `IDLE`（放下雙手）才解除力竭。非出拳、非格擋且非格擋硬直期間，每秒回復 `15` 點體力（上限 100）。
+- **勝負結算**：每局 `60 秒`（`ROUND_SECONDS`），時間歸零或任一方血量歸零即結束，由 `records.finish()` 比較雙方剩餘血量判定勝／敗／平手（勝 3 分、平 1 分、敗 0 分）。
+ 
+### 3. 恐龍後端防竄改判定邏輯（`backend/dino.py` — `Race`）
+ 
+恐龍跑酷為了讓起跳零延遲，畫面運算在瀏覽器執行，但**排行榜與雙人勝負不採信前端自報的分數**，而是由後端重播驗證：
+ 
+- **種子簽發**：單人模式透過 `POST /api/dino/solo`（`{"action": "start"}`）簽發綁定身分的 `round_id`、賽道 `seed` 與道具 `drop_seed`；雙人模式由房間於開局時發送共用賽道 `seed` 與各自 `drop_seed`。前後端使用完全相同的 32-bit 亂數演算法 `seeded()`。
+- **固定步長分段重播**：前後端固定每步 `10 毫秒`（`STEP = 0.01`），前端每 `1,000 步`（10 秒）送出一段操作紀錄，結束時送出末段。每筆操作壓縮為整數 `frame * 8 + flags`（bit 0 = 蹲下、bit 1 = 跳躍、bit 2 = 復活）。
+- **合法性檢查與重算**：`Race.advance()` 會檢查影格編號連續性、不可超前伺服器經過時間（防加速外掛）、復活條件（未復活過、累積金幣 ≥ 52、在 5 秒復活視窗內，復活後給 2 秒無敵）與出局狀態。驗證通過後，由伺服器依重算結果計算總分 `ticks + (coins + bonus) × 10`（其中 `ticks = int(survival * 10)`）；雙人勝負先比 `ticks`，平手再比實際收集的 `coins`。
  
 ---
  
